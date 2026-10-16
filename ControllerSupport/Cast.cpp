@@ -27,8 +27,10 @@ namespace ControllerSupport::Overlay {
         POINT cursor{};
         GetCursorPos(&cursor);
         ScreenToClient(window, &cursor);
+        const TLBSWidget* targetWindow = FindWidgetOfClass(AttachedRoot, "TNTMonsterSummaryInfoWidget", 1);
+        const bool target = AutoTarget && !binding.action && binding.kind != ItemKind && !(targetWindow && targetWindow->isVisible);
         Casting = {window, MAKELPARAM((slot.rect.left + slot.rect.right) / 2, (slot.rect.top + slot.rect.bottom) / 2),
-                   MAKELPARAM(cursor.x, cursor.y), layer, 0, true};
+                   MAKELPARAM(cursor.x, cursor.y), layer, target ? -3 : 0, true, target};
         return true;
     }
 
@@ -36,6 +38,12 @@ namespace ControllerSupport::Overlay {
         if (!Casting.active) return;
         const bool doubleClickMessages = (GetClassLongA(Casting.window, GCL_STYLE) & CS_DBLCLKS) != 0;
         switch (Casting.step++) {
+            case -3:
+                PressKey(VK_SPACE);
+                break;
+            case -2:
+            case -1:
+                break;
             case 0:
                 PostMessageA(Casting.window, WM_MOUSEMOVE, 0, Casting.at);
                 break;

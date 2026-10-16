@@ -260,6 +260,7 @@ extern "C" {
                               {"cooldown length", Overlay::FindSetLength()}, {"cooldown running", Overlay::FindSetRunning()}});
         LoadXInput();
         Overlay::GridMode = GetPrivateProfileIntA("Settings", "Grid", 0, Overlay::IniPath().c_str()) != 0;
+        Overlay::AutoTarget = GetPrivateProfileIntA("Settings", "AutoTarget", 1, Overlay::IniPath().c_str()) != 0;
     }
 
     __declspec(dllexport) void ModShutdown() {
@@ -426,6 +427,9 @@ extern "C" {
         if (WindowVisible) {
             ImGui::Begin("Gamepad");
             ImGui::Checkbox("Edit gamepad bars (drag skills onto the slots)", &Overlay::EditMode);
+            if (ImGui::Checkbox("Auto-target on skills", &Overlay::AutoTarget)) {
+                WritePrivateProfileStringA("Settings", "AutoTarget", Overlay::AutoTarget ? "1" : "0", Overlay::IniPath().c_str());
+            }
             if (ImGui::Checkbox("Show all bars at once", &Overlay::GridMode)) {
                 WritePrivateProfileStringA("Settings", "Grid", Overlay::GridMode ? "1" : "0", Overlay::IniPath().c_str());
             }

@@ -288,8 +288,10 @@ namespace ControllerSupport::Overlay {
         int layer = 0;
         int step = 0;
         bool active = false;
+        bool target = false;
     };
     inline PendingCast Casting;
+    inline bool AutoTarget = true;
     inline int LastCastLayer = -1;
     inline int LastCastCell = -1;
     inline DWORD LastCastTick = 0;
