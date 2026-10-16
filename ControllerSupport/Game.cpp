@@ -370,7 +370,26 @@ namespace ControllerSupport {
         if (!moveFunction) {
             return;
         }
-        uint32_t mapPos = (y & 0xFF) << 16 | x & 0xFF;
+        if (const TSceneManager* scene = GetSceneManager(); scene && scene->mapGrid && scene->mapPlayerObjPtr) {
+            const int width = scene->mapGrid->width, height = scene->mapGrid->height;
+            const auto* cells = reinterpret_cast<const uint8_t*>(scene->mapGrid) + 4;
+            const auto walkable = [&](const int cx, const int cy) {
+                return cx >= 0 && cy >= 0 && cx < width && cy < height && cells[cy * width + cx] == 0;
+            };
+            const int fromX = scene->mapPlayerObjPtr->xPosition, fromY = scene->mapPlayerObjPtr->yPosition;
+            const int steps = std::max(std::abs(x - fromX), std::abs(y - fromY));
+            int i = steps;
+            for (; i > 0; i--) {
+                const int cx = fromX + (x - fromX) * i / steps, cy = fromY + (y - fromY) * i / steps;
+                if (walkable(cx, cy)) {
+                    x = cx;
+                    y = cy;
+                    break;
+                }
+            }
+            if (i == 0) return;
+        }
+        uint32_t mapPos = (y & 0xFFFF) << 16 | x & 0xFFFF;
         uintptr_t pointer = GetPlayerObjManagerPtr();
         if (!pointer) {
             return;
