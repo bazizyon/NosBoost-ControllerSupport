@@ -120,6 +120,10 @@ namespace ControllerSupport {
             case Overlay::TalkToNpc: TalkToNearestNpc(); break;
             case Overlay::ChatCommand1: SendCommand(0); break;
             case Overlay::ChatCommand2: SendCommand(1); break;
+            case Overlay::F1Key: PressKey(VK_F1); break;
+            case Overlay::F2Key: PressKey(VK_F2); break;
+            case Overlay::F3Key: PressKey(VK_F3); break;
+            case Overlay::F4Key: PressKey(VK_F4); break;
             default: break;
         }
     }
