@@ -61,51 +61,60 @@ namespace ControllerSupport::Overlay {
     }
 
     void BuildPalette(TLBSWidget* root, const int16_t panelsRight) {
-        constexpr int Rows = (PaletteCount + 1) / 2;
-        const int16_t height = static_cast<int16_t>(Rows * Step + 30);
-        const int16_t left = static_cast<int16_t>(panelsRight + 30);
-        const int16_t top = static_cast<int16_t>(root->rect.bottom - root->rect.top - BottomMargin - Step - SlotSize / 2 - height + SlotSize + 2 * Step - EditRaise);
+        const bool grid = AppliedGridMode;
+        const int16_t tile = grid ? GridSlot : SlotSize, step = grid ? GridStep : Step, header = grid ? GridHeader : 24;
+        const int rows = grid ? GridSplit : (PaletteCount + 1) / 2;
+        const int columns = (PaletteCount + rows - 1) / rows;
+        const auto flow = [&](const int n) { return grid ? std::pair{n / rows, n % rows} : std::pair{n % 2, n / 2}; };
+        const int16_t height = static_cast<int16_t>(header + rows * step + 6);
+        const int16_t width = static_cast<int16_t>((grid ? columns : 2) * step);
+        const int16_t left = static_cast<int16_t>(panelsRight + (grid ? 16 : 30));
+        const int16_t screen = static_cast<int16_t>(root->rect.bottom - root->rect.top);
+        const int16_t top = grid ? static_cast<int16_t>(screen - GridBottom - GridSplit * GridStep - GridHeader)
+                                 : static_cast<int16_t>(screen - BottomMargin - Step - SlotSize / 2 - height + SlotSize + 2 * Step - EditRaise);
         auto* container = Widget::Create<TLBSWidget>(CachedHost);
         if (!container) return;
-        container->rect = {left, top, static_cast<int16_t>(left + 2 * Step), static_cast<int16_t>(top + height)};
+        container->rect = {left, top, static_cast<int16_t>(left + width), static_cast<int16_t>(top + height)};
         Attach(root, container);
         PaletteContainer = container;
-        AddLabel(container, 0, 0, 2 * Step, 3, L"Actions");
+        AddLabel(container, 0, grid ? 6 : 0, width, 3, L"Actions");
         int placed = 0;
         for (int id = 1; id < ActionCount; id++) {
             if (!InPalette(id)) continue;
-            const int16_t x = static_cast<int16_t>((placed % 2) * Step);
-            const int16_t y = static_cast<int16_t>(24 + (placed / 2) * Step);
+            const auto [column, row] = flow(placed);
+            const int16_t x = static_cast<int16_t>(column * step);
+            const int16_t y = static_cast<int16_t>(header + row * step);
             placed++;
             PaletteRefs[id] = static_cast<uint8_t>(id);
             PaletteTiles[id] = AddSquareButton(container, x, y, &OnPaletteClick, &PaletteRefs[id]);
+            if (PaletteTiles[id]) PaletteTiles[id]->rect = {x, y, static_cast<int16_t>(x + tile), static_cast<int16_t>(y + tile)};
             PaletteRects[id] = {static_cast<int16_t>(left + x), static_cast<int16_t>(top + y),
-                                static_cast<int16_t>(left + x + SlotSize), static_cast<int16_t>(top + y + SlotSize)};
+                                static_cast<int16_t>(left + x + tile), static_cast<int16_t>(top + y + tile)};
             const ActionLook& look = Actions[id];
             PaletteMotions[id] = nullptr;
             PaletteMotionShown[id] = false;
             if (look.sprite) {
-                AddPicture(container, *look.sprite, x, y, look.caption[0]);
+                AddPicture(container, *look.sprite, x, y, look.caption[0], tile);
             } else if (look.motion || IsBarSkill(static_cast<uint8_t>(id))) {
                 PaletteBarRecords[id] = 0;
                 if (IsBarSkill(static_cast<uint8_t>(id))) {
-                    PaletteTexts[id] = AddLabel(container, static_cast<int16_t>(x - 8), static_cast<int16_t>(y + SlotSize / 2 - 6),
-                                                SlotSize + 16, 3, look.text);
+                    PaletteTexts[id] = AddLabel(container, static_cast<int16_t>(x - 8), static_cast<int16_t>(y + tile / 2 - 6),
+                                                static_cast<int16_t>(tile + 16), 3, look.text);
                 }
                 if (auto* icon = Widget::Create<TNTTimeAniIcon>(CachedHost)) {
                     InitCooldownFields(icon, root);
-                    constexpr int16_t IconInset = 4;
-                    icon->rect = {static_cast<int16_t>(x + IconInset), static_cast<int16_t>(y + IconInset),
-                                  static_cast<int16_t>(x + SlotSize - IconInset), static_cast<int16_t>(y + SlotSize - IconInset)};
+                    const int16_t inset = grid ? 2 : 4;
+                    icon->rect = {static_cast<int16_t>(x + inset), static_cast<int16_t>(y + inset),
+                                  static_cast<int16_t>(x + tile - inset), static_cast<int16_t>(y + tile - inset)};
                     static_cast<TLBSWidget*>(icon)->isVisible = false;
                     Attach(container, icon);
                     PaletteMotions[id] = icon;
                 }
             } else {
-                AddLines(container, static_cast<int16_t>(x - 8), static_cast<int16_t>(y + SlotSize / 2 - 6), SlotSize + 16, look.text);
+                AddLines(container, static_cast<int16_t>(x - 8), static_cast<int16_t>(y + tile / 2 - 6), static_cast<int16_t>(tile + 16), look.text);
             }
             if (look.caption[0]) {
-                AddLabel(container, static_cast<int16_t>(x - 8), static_cast<int16_t>(y + SlotSize - 22), SlotSize + 16, 3, look.caption);
+                AddLabel(container, static_cast<int16_t>(x - 8), static_cast<int16_t>(y + tile - 22), static_cast<int16_t>(tile + 16), 3, look.caption);
             }
         }
         HighlightSelection();

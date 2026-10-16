@@ -255,12 +255,19 @@ extern "C" {
                               {"select by id", selectByIdFunction}, {"npc talk", talkFunction}, {"cooldown sweep", Overlay::FindSetElapsed()},
                               {"cooldown length", Overlay::FindSetLength()}, {"cooldown running", Overlay::FindSetRunning()}});
         LoadXInput();
+        Overlay::GridMode = GetPrivateProfileIntA("Settings", "Grid", 0, Overlay::IniPath().c_str()) != 0;
     }
 
     __declspec(dllexport) void ModShutdown() {
         RestoreBars();
         for (Overlay::Panel& panel : Overlay::Panels) Overlay::Destroy(panel);
         Overlay::DestroyPalette();
+        if (Overlay::GridFrame) Overlay::Detach(Overlay::GridFrame);
+        Overlay::GridFrame = nullptr;
+        for (TEWCustomPanelWidget*& board : Overlay::GridBoards) {
+            if (board) Overlay::Detach(board);
+            board = nullptr;
+        }
         if (Overlay::DragLabel) {
             Overlay::Detach(Overlay::DragLabel);
             Overlay::DragLabel = nullptr;
@@ -415,6 +422,9 @@ extern "C" {
         if (WindowVisible) {
             ImGui::Begin("Gamepad");
             ImGui::Checkbox("Edit gamepad bars (drag skills onto the slots)", &Overlay::EditMode);
+            if (ImGui::Checkbox("Show all bars at once", &Overlay::GridMode)) {
+                WritePrivateProfileStringA("Settings", "Grid", Overlay::GridMode ? "1" : "0", Overlay::IniPath().c_str());
+            }
             LoadCommands();
             for (int i = 0; i < 2; i++) {
                 if (ImGui::InputText(i ? "Chat command 2" : "Chat command 1", Commands[i], sizeof(Commands[i]))) SaveCommand(i);

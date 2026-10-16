@@ -115,6 +115,9 @@ namespace ControllerSupport::Overlay {
         TEWCustomPanelWidget* actionIcon = nullptr;
         TNTTimeAniIcon* icon = nullptr;
         TNTTimeAniIcon* source = nullptr;
+        TLBSWidget* group = nullptr;
+        int16_t inset = -GlyphOffset;
+        int16_t size = SlotSize;
         TEWCustomPanelWidget* glow = nullptr;
         TEWCustomPanelWidget* ripple = nullptr;
         Rect glowBase{};
@@ -158,6 +161,16 @@ namespace ControllerSupport::Overlay {
     inline Binding Bindings[LayerCount][8];
 
     inline bool EditMode = false;
+    inline bool GridMode = false;
+    inline bool AppliedGridMode = false;
+    inline TEWCustomPanelWidget* GridFrame = nullptr;
+    constexpr int GridRows[LayerCount] = {Base, LT, RT, LB, RB, LTRT, LBRB, LTRB, LBRT};
+    constexpr int GridSplit = 5;
+    constexpr int GridColumn[8] = {1, 2, 0, 3, 5, 6, 4, 7};
+    constexpr int16_t GridSlot = 36, GridStep = GridSlot + 1, GridLabel = 60, GridHeader = 26, GridGap = 24;
+    inline Image GridGlyphs[LayerCount][2];
+    inline TEWCustomPanelWidget* GridBoards[2]{};
+    constexpr int16_t GridPad = 4, GridBottom = 7 + 5 + GridPad;
     inline bool AppliedEditMode = false;
 
     inline Image SlotImage;
@@ -185,9 +198,9 @@ namespace ControllerSupport::Overlay {
                                 const int16_t y, const int16_t imageWidth = 512, const int16_t imageHeight = 512);
     TEWControlWidget* AddImage(TLBSWidget* parent, const Image& image, const int16_t x, const int16_t y);
     void PlacePicture(TEWCustomPanelWidget* picture, const Sprite& sprite, const int16_t left, const int16_t top,
-                      const bool captioned);
+                      const bool captioned, int16_t box = SlotSize);
     TEWCustomPanelWidget* AddPicture(TLBSWidget* parent, const Sprite& sprite, const int16_t left, const int16_t top,
-                                     const bool captioned);
+                                     const bool captioned, int16_t box = SlotSize);
     void ApplyBinding(SlotView& slot, const Binding& binding);
 
     struct SlotRef {
@@ -200,7 +213,7 @@ namespace ControllerSupport::Overlay {
                                             const WidgetKit::ClickFn onClick, void* argument);
     void AddClickAbsorber(TLBSWidget* container);
     void Build(Panel& panel, TLBSWidget* root, const Image (&title)[2], const int layer, const int16_t lift,
-               const int16_t shift, const Binding (&bindings)[8]);
+               const int16_t shift, const Binding (&bindings)[8], int gridRow = -1);
     void SetShown(TLBSWidget* widget, const bool shown);
     void ShowSlot(SlotView& slot, const Binding& binding);
     void Show(Panel& panel, const bool shown, const Binding (&bindings)[8]);

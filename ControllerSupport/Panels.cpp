@@ -33,6 +33,12 @@ namespace ControllerSupport::Overlay {
         LayerGlyphs[LBRB][1] = LayerGlyphs[RB][0];
         LayerGlyphs[LBRT][0] = LayerGlyphs[LB][0];
         LayerGlyphs[LBRT][1] = LayerGlyphs[RT][0];
+        const char* smallGlyphs[LayerCount][2] = {{}, {"XBOX_RB_SMALL"}, {"XBOX_LT_SMALL"}, {"XBOX_RT_SMALL"}, {"XBOX_LB_SMALL"},
+                                            {"XBOX_LT_SMALL", "XBOX_RT_SMALL"}, {"XBOX_LT_SMALL", "XBOX_RB_SMALL"},
+                                            {"XBOX_LB_SMALL", "XBOX_RB_SMALL"}, {"XBOX_LB_SMALL", "XBOX_RT_SMALL"}};
+        for (int layer = 0; layer < LayerCount; layer++) {
+            for (int k = 0; k < 2; k++) if (smallGlyphs[layer][k]) GridGlyphs[layer][k] = Load(smallGlyphs[layer][k]);
+        }
     }
 
     void Attach(TLBSWidget* parent, TLBSWidget* child) {
@@ -157,18 +163,19 @@ namespace ControllerSupport::Overlay {
     }
 
     void PlacePicture(TEWCustomPanelWidget* picture, const Sprite& sprite, const int16_t left, const int16_t top,
-                      const bool captioned) {
+                      const bool captioned, const int16_t box) {
         picture->imageData.imageName = sprite.image;
         picture->imageData.imageWidth = sprite.imageSize;
         picture->imageData.imageHeight = sprite.imageSize;
         picture->imageData.atlasFrames[0] = sprite.frame;
-        const int16_t x = static_cast<int16_t>(left + (SlotSize - sprite.width) / 2);
-        const int16_t y = static_cast<int16_t>(top + (SlotSize - sprite.height) / 2 + (captioned ? -4 : 4));
+        const int16_t nudge = box == SlotSize ? (captioned ? -4 : 4) : 0;
+        const int16_t x = static_cast<int16_t>(left + (box - sprite.width) / 2);
+        const int16_t y = static_cast<int16_t>(top + (box - sprite.height) / 2 + nudge);
         picture->rect = {x, y, static_cast<int16_t>(x + sprite.width), static_cast<int16_t>(y + sprite.height)};
     }
 
     TEWCustomPanelWidget* AddPicture(TLBSWidget* parent, const Sprite& sprite, const int16_t left, const int16_t top,
-                                     const bool captioned) {
+                                     const bool captioned, const int16_t box) {
         auto* picture = Widget::Create<TEWCustomPanelWidget>(CachedHost);
         if (!picture) return nullptr;
         delete[] picture->imageData.atlasFrames;
@@ -177,7 +184,7 @@ namespace ControllerSupport::Overlay {
         picture->drawMode = 0;
         picture->isMoveable = false;
         picture->isInteractable = false;
-        PlacePicture(picture, sprite, left, top, captioned);
+        PlacePicture(picture, sprite, left, top, captioned, box);
         Attach(parent, picture);
         return picture;
     }
@@ -186,7 +193,7 @@ namespace ControllerSupport::Overlay {
         const ActionLook& look = Actions[binding.set ? binding.action : NoAction];
         SetLines(slot.text, look.text, slot.textTop);
         if (slot.caption) slot.caption->SetText(look.caption);
-        if (slot.actionIcon && look.sprite) PlacePicture(slot.actionIcon, *look.sprite, -GlyphOffset, -GlyphOffset, look.caption[0]);
+        if (slot.actionIcon && look.sprite) PlacePicture(slot.actionIcon, *look.sprite, slot.inset, slot.inset, look.caption[0], slot.size);
         slot.motion = 0;
         slot.barRecord = 0;
         slot.recast = 0;
@@ -232,13 +239,24 @@ namespace ControllerSupport::Overlay {
     }
 
     void Build(Panel& panel, TLBSWidget* root, const Image (&title)[2], const int layer, const int16_t lift,
-               const int16_t shift, const Binding (&bindings)[8]) {
+               const int16_t shift, const Binding (&bindings)[8], const int gridRow) {
         const int16_t centreX = static_cast<int16_t>((root->rect.right - root->rect.left) / 2 + shift);
         const int16_t centreY = static_cast<int16_t>(root->rect.bottom - root->rect.top - BottomMargin - lift);
-        const int16_t left = static_cast<int16_t>(centreX - CrossGap / 2 - Step - SlotSize / 2 + GlyphOffset - PanelSpill);
-        const int16_t top = static_cast<int16_t>(centreY - Step - SlotSize / 2 + GlyphOffset - PanelSpill);
-        const int16_t right = static_cast<int16_t>(centreX + CrossGap / 2 + Step + SlotSize / 2 + PanelSpill);
-        const int16_t bottom = static_cast<int16_t>(centreY + Step + SlotSize / 2 + PanelSpill);
+        const bool grid = gridRow >= 0;
+        const int block = gridRow >= GridSplit ? 1 : 0, rowInBlock = gridRow - block * GridSplit;
+        const bool firstRow = grid && rowInBlock == 0;
+        const int16_t blockWidth = GridLabel + 8 * GridStep;
+        const auto gridLeft = static_cast<int16_t>((root->rect.right - root->rect.left) / 2 - blockWidth - GridGap / 2 + block * (blockWidth + GridGap));
+        const auto gridTop = static_cast<int16_t>(root->rect.bottom - root->rect.top - GridBottom - GridSplit * GridStep + rowInBlock * GridStep);
+        const int16_t size = grid ? GridSlot : SlotSize;
+        const int16_t left = grid ? static_cast<int16_t>(gridLeft - PanelSpill)
+                                  : static_cast<int16_t>(centreX - CrossGap / 2 - Step - SlotSize / 2 + GlyphOffset - PanelSpill);
+        const int16_t top = grid ? static_cast<int16_t>(gridTop - (firstRow ? GridHeader : 0))
+                                 : static_cast<int16_t>(centreY - Step - SlotSize / 2 + GlyphOffset - PanelSpill);
+        const int16_t right = grid ? static_cast<int16_t>(gridLeft + blockWidth + PanelSpill)
+                                   : static_cast<int16_t>(centreX + CrossGap / 2 + Step + SlotSize / 2 + PanelSpill);
+        const int16_t bottom = grid ? static_cast<int16_t>(gridTop + GridSlot)
+                                    : static_cast<int16_t>(centreY + Step + SlotSize / 2 + PanelSpill);
         auto* container = Widget::Create<TLBSWidget>(CachedHost);
         if (!container) return;
         container->rect = {left, top, right, bottom};
@@ -247,37 +265,47 @@ namespace ControllerSupport::Overlay {
         panel.container = container;
 
         for (int i = 0; i < 8; i++) {
-            const int16_t x = static_cast<int16_t>(centreX + Cells[i].dx - SlotSize / 2);
-            const int16_t y = static_cast<int16_t>(centreY + Cells[i].dy - SlotSize / 2);
+            const int16_t x = grid ? static_cast<int16_t>(gridLeft + GridLabel + GridColumn[i] * GridStep)
+                                   : static_cast<int16_t>(centreX + Cells[i].dx - SlotSize / 2);
+            const int16_t y = grid ? gridTop : static_cast<int16_t>(centreY + Cells[i].dy - SlotSize / 2);
             SlotView& slot = panel.slots[i];
             slot = {};
-            slot.rect = {x, y, static_cast<int16_t>(x + SlotSize), static_cast<int16_t>(y + SlotSize)};
+            slot.rect = {x, y, static_cast<int16_t>(x + size), static_cast<int16_t>(y + size)};
             auto* group = Widget::Create<TLBSWidget>(CachedHost);
             if (!group) continue;
-            const int16_t gx = static_cast<int16_t>(x + GlyphOffset - left);
-            const int16_t gy = static_cast<int16_t>(y + GlyphOffset - top);
-            group->rect = {gx, gy, static_cast<int16_t>(gx + SlotSize - GlyphOffset), static_cast<int16_t>(gy + SlotSize - GlyphOffset)};
+            const int16_t In = grid ? 0 : -GlyphOffset;
+            const int16_t gx = static_cast<int16_t>(x - In - left);
+            const int16_t gy = static_cast<int16_t>(y - In - top);
+            group->rect = {gx, gy, static_cast<int16_t>(gx + size + In), static_cast<int16_t>(gy + size + In)};
             Attach(container, group);
-            constexpr int16_t In = -GlyphOffset;
+            slot.group = group;
+            slot.inset = In;
+            slot.size = size;
             SlotRefs[layer][i] = {layer, i};
-            AddSquareButton(group, In, In, &OnSlotClick, &SlotRefs[layer][i]);
+            if (TEWGraphicButtonWidget* button = AddSquareButton(group, In, In, &OnSlotClick, &SlotRefs[layer][i])) {
+                button->rect = {In, In, static_cast<int16_t>(In + size), static_cast<int16_t>(In + size)};
+            }
             slot.actionIcon = AddPicture(group, PetFollowSprite, In, In, false);
             if (slot.actionIcon) slot.actionIcon->isVisible = false;
-            slot.textTop = static_cast<int16_t>(In + SlotSize / 2 - 2);
-            for (TEWLabel*& line : slot.text) line = AddLabel(group, In - 8, slot.textTop, SlotSize + 16, 3, L"");
+            slot.textTop = static_cast<int16_t>(In + size / 2 - 2);
+            for (TEWLabel*& line : slot.text) line = AddLabel(group, In - 8, slot.textTop, size + 16, 3, L"");
             if (auto* icon = Widget::Create<TNTTimeAniIcon>(CachedHost)) {
                 InitCooldownFields(icon, root);
-                constexpr int16_t IconInset = 4;
-                icon->rect = {static_cast<int16_t>(In + IconInset), static_cast<int16_t>(In + IconInset),
-                              static_cast<int16_t>(In + SlotSize - IconInset), static_cast<int16_t>(In + SlotSize - IconInset)};
+                const int16_t inset = grid ? 2 : 4;
+                icon->rect = {static_cast<int16_t>(In + inset), static_cast<int16_t>(In + inset),
+                              static_cast<int16_t>(In + size - inset), static_cast<int16_t>(In + size - inset)};
                 static_cast<TLBSWidget*>(icon)->isVisible = false;
                 Attach(group, icon);
                 slot.icon = icon;
             }
-            slot.caption = AddLabel(group, In - 8, In + SlotSize - 22, SlotSize + 16, 3, L"");
+            slot.caption = AddLabel(group, In - 8, In + size - 22, size + 16, 3, L"");
             if (slot.caption) slot.caption->isVisible = false;
             ApplyBinding(slot, bindings[i]);
-            AddImage(group, CellGlyphs[i], 0, 0);
+            if (!grid) AddImage(group, CellGlyphs[i], 0, 0);
+            if (firstRow) {
+                AddImage(container, CellGlyphs[i], static_cast<int16_t>(x - left + (size - CellGlyphs[i].width) / 2),
+                         static_cast<int16_t>(gridTop - top - GridHeader + (GridHeader - CellGlyphs[i].height) / 2));
+            }
         }
         for (SlotView& slot : panel.slots) {
             slot.glowBase = {static_cast<int16_t>(slot.rect.left - left), static_cast<int16_t>(slot.rect.top - top),
@@ -285,7 +313,16 @@ namespace ControllerSupport::Overlay {
             slot.glow = AddFrame(container);
             slot.ripple = AddFrame(container);
         }
-        if (title[1].id) {
+        if (grid) {
+            auto x = static_cast<int16_t>(gridLeft - left);
+            const auto y = static_cast<int16_t>(gridTop - top + GridSlot / 2);
+            if (!GridGlyphs[layer][0].id) AddLabel(container, x, static_cast<int16_t>(y - 8), GridLabel - 4, 1, L"Base");
+            for (const Image& image : GridGlyphs[layer]) {
+                if (!image.id) continue;
+                AddImage(container, image, x, static_cast<int16_t>(y - image.height / 2));
+                x = static_cast<int16_t>(x + image.width);
+            }
+        } else if (title[1].id) {
             constexpr int16_t Half = 40;
             AddImage(container, title[0], static_cast<int16_t>(centreX - title[0].width / 2 - left),
                      static_cast<int16_t>(centreY - Half - title[0].height / 2 - top));
@@ -303,6 +340,7 @@ namespace ControllerSupport::Overlay {
     }
 
     void ShowSlot(SlotView& slot, const Binding& binding) {
+        SetShown(slot.group, !AppliedGridMode || EditMode || binding.set);
         const bool skill = binding.set && !binding.action && !slot.missing;
         const bool action = binding.set && binding.action;
         const ActionLook& look = Actions[action ? binding.action : NoAction];
