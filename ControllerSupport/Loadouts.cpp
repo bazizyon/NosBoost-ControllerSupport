@@ -147,7 +147,10 @@ namespace ControllerSupport::Overlay {
         const uint16_t look = *reinterpret_cast<const uint16_t*>(player + 0x1B8);
         const int morph = look == 0xFFFF ? 0 : (look & 0xFF) == 0 ? look >> 8 : -1;
         std::string name;
-        if (const auto* text = *reinterpret_cast<const char* const*>(player + 0x1F8)) {
+        const auto* text = *reinterpret_cast<const char* const*>(player + 0x1F8);
+        MEMORY_BASIC_INFORMATION info{};
+        if (text && VirtualQuery(text - 4, &info, sizeof(info)) && info.State == MEM_COMMIT
+            && !(info.Protect & (PAGE_NOACCESS | PAGE_GUARD)) && reinterpret_cast<uintptr_t>(text) + 64 <= reinterpret_cast<uintptr_t>(info.BaseAddress) + info.RegionSize) {
             const int32_t length = *reinterpret_cast<const int32_t*>(text - 4);
             if (length > 0 && length < 64) name.assign(text, length);
         }
