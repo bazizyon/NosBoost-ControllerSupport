@@ -36,6 +36,28 @@ namespace ControllerSupport::Navigator {
     inline Rect PressRect{};
     inline TLBSWidget* Legend = nullptr;
     inline std::vector<TLBSWidget*> ShownBefore;
+    inline DWORD LeftShoulderTick = 0;
+    inline bool Picking = false;
+    inline TLBSWidget* Picked = nullptr;
+    inline TEWCustomPanelWidget* Backdrop = nullptr;
+    inline TEWCustomPanelWidget* Pointer[4]{};
+    inline TEWCustomPanelWidget* AreaFrame[8]{};
+    inline Rect AreaAround{};
+    inline bool PickStarted = false;
+    inline float PickX = 0.0f;
+    inline float PickY = 0.0f;
+    inline DWORD PickTick = 0;
+    struct Group {
+        std::vector<TLBSWidget*> members;
+        Rect bounds;
+        int area;
+    };
+    struct Badge {
+        TLBSWidget* box;
+        TEWLabel* label;
+        int shown;
+    };
+    inline std::vector<Badge> Badges;
 
     bool IsA(const TLBSWidget* widget, const char* name);
     bool Update(TLBSWidget* root, const XINPUT_GAMEPAD& pad, bool always = false);

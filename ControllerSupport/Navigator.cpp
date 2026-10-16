@@ -3,9 +3,11 @@
 #include "Input.h"
 #include "Overlay.h"
 #include "Navigator.h"
+#include "Keyboard.h"
 
 namespace ControllerSupport::Navigator {
     int FrameImage = 0;
+    int ScreenWidth = 32767, ScreenHeight = 32767;
     uint16_t FrameSize = 0;
 
     bool IsA(const TLBSWidget* widget, const char* name) {
@@ -59,7 +61,8 @@ namespace ControllerSupport::Navigator {
             if (!child || !child->isVisible) continue;
             const Rect rect{static_cast<int16_t>(x + child->rect.left), static_cast<int16_t>(y + child->rect.top),
                             static_cast<int16_t>(x + child->rect.right), static_cast<int16_t>(y + child->rect.bottom)};
-            if (Selectable(child)) out.push_back({child, rect});
+            const bool shown = rect.right > 0 && rect.bottom > 0 && rect.left < ScreenWidth && rect.top < ScreenHeight;
+            if (Selectable(child) && shown) out.push_back({child, rect});
             if (IsA(child, "TEWStringListView")) CollectRows(child, rect, out);
             Collect(child, rect.left, rect.top, out);
         }
@@ -146,18 +149,37 @@ namespace ControllerSupport::Navigator {
         for (const TEWCustomPanelWidget* piece : Frame) {
             if (piece == widget) return true;
         }
+        for (const Badge& badge : Badges) {
+            if (badge.box == widget) return true;
+        }
+        for (const TEWCustomPanelWidget* piece : Pointer) {
+            if (piece == widget) return true;
+        }
+        for (const TEWCustomPanelWidget* piece : AreaFrame) {
+            if (piece == widget) return true;
+        }
+        if (widget == Backdrop || widget == Legend) return true;
         return widget == Overlay::PaletteContainer || widget == Overlay::EditBoard || widget == Overlay::DragLabel;
     }
 
     std::vector<TLBSWidget*> OpenWindows(TLBSWidget* root) {
         std::vector<TLBSWidget*> windows;
         if (!root->childrenList || !root->childrenList->list) return windows;
+        ScreenWidth = root->rect.right - root->rect.left;
+        ScreenHeight = root->rect.bottom - root->rect.top;
         // Everything listed before TNaviWidget is drawn under it and can't be seen.
         const int32_t navi = root->childrenList->index_of(FindNaviWidget(root));
+        bool typing = false;
+        for (uint32_t i = 0; i < root->childrenList->count; i++) {
+            TLBSWidget* child = root->childrenList->list[i];
+            if (child && child->isVisible && IsA(child, "TNTChatEditWidget") && Keyboard::FindEditing(child)) typing = true;
+        }
         std::vector<Target> found;
         for (uint32_t i = navi < 0 ? 0 : navi + 1; i < root->childrenList->count; i++) {
             TLBSWidget* child = root->childrenList->list[i];
             if (!child || !child->isVisible || Ours(child) || (child->rect.left < 0 && child->rect.right <= 0)) continue;
+            if ((IsA(child, "TNTChatEditWidget") || IsA(child, "TNTChatViewerWidget")) && !typing) continue;
+            if (IsClass(child, "TEWStringListView")) continue;
             found.clear();
             CollectWindow(child, found);
             if (!found.empty()) windows.push_back(child);
@@ -167,6 +189,75 @@ namespace ControllerSupport::Navigator {
             return ax != bx ? ax < bx : a->rect.top + a->rect.bottom < b->rect.top + b->rect.bottom;
         });
         return windows;
+    }
+
+    int Area(const TLBSWidget* window) {
+        if (IsA(window, "TNTCharacterSummaryInfoWidget") || IsA(window, "TNTNewBuffSlotWidget")) return 1;
+        if (IsA(window, "TNTPartySummaryInfoWidget") || IsA(window, "TNTPartySummaryTitleBarWidget")) return 2;
+        if (IsA(window, "TNTMiniMapWidget") || IsA(window, "TNTServerInoWidget") || IsA(window, "TNTQuestSimpleViewer")) return 3;
+        if (IsA(window, "TNTTrayWidget")) return 4;
+        return 0;
+    }
+
+    Rect Union(const Rect& a, const Rect& b) {
+        return {std::min(a.left, b.left), std::min(a.top, b.top), std::max(a.right, b.right), std::max(a.bottom, b.bottom)};
+    }
+
+    int Distance(const Rect& a, const Rect& b) {
+        const int dx = std::max({0, a.left - b.right, b.left - a.right});
+        const int dy = std::max({0, a.top - b.bottom, b.top - a.bottom});
+        return std::max(dx, dy);
+    }
+
+    std::vector<Group> OpenGroups(TLBSWidget* root) {
+        std::vector<Group> groups;
+        std::vector<TLBSWidget*> loose;
+        for (TLBSWidget* window : OpenWindows(root)) {
+            const int area = Area(window);
+            const bool button = !window->childrenList || window->childrenList->count == 0;
+            if (!area && button) {
+                loose.push_back(window);
+                continue;
+            }
+            auto same = area ? std::ranges::find_if(groups, [&](const Group& g) { return g.area == area; }) : groups.end();
+            if (same != groups.end()) {
+                same->members.push_back(window);
+                same->bounds = Union(same->bounds, window->rect);
+            } else {
+                groups.push_back({{window}, window->rect, area});
+            }
+        }
+        for (TLBSWidget* button : loose) {
+            Group* nearest = nullptr;
+            for (Group& group : groups) {
+                if (Distance(group.bounds, button->rect) <= 40 && (!nearest || Distance(group.bounds, button->rect) < Distance(nearest->bounds, button->rect))) {
+                    nearest = &group;
+                }
+            }
+            if (!nearest) {
+                for (Group& group : groups) {
+                    if (!group.area && group.members.size() == 1 && Distance(group.bounds, button->rect) <= 40) nearest = &group;
+                }
+            }
+            if (nearest) {
+                nearest->members.push_back(button);
+                nearest->bounds = Union(nearest->bounds, button->rect);
+            } else {
+                groups.push_back({{button}, button->rect, 0});
+            }
+        }
+        std::ranges::stable_sort(groups, [](const Group& a, const Group& b) {
+            const int ax = a.bounds.left + a.bounds.right, bx = b.bounds.left + b.bounds.right;
+            return ax != bx ? ax < bx : a.bounds.top + a.bounds.bottom < b.bounds.top + b.bounds.bottom;
+        });
+        return groups;
+    }
+
+    ptrdiff_t GroupOf(const std::vector<Group>& groups, const TLBSWidget* window) {
+        for (size_t i = 0; i < groups.size(); i++) {
+            if (std::ranges::find(groups[i].members, window) != groups[i].members.end()) return static_cast<ptrdiff_t>(i);
+        }
+        return -1;
     }
 
     POINT Centre(const Rect& rect) {
@@ -257,6 +348,12 @@ namespace ControllerSupport::Navigator {
         return piece;
     }
 
+    Rect OnScreen(const TLBSWidget* root, const Rect& r, const int16_t C) {
+        const int width = root->rect.right - root->rect.left, height = root->rect.bottom - root->rect.top;
+        return {static_cast<int16_t>(std::max<int>(r.left, C)), static_cast<int16_t>(std::max<int>(r.top, C)),
+                static_cast<int16_t>(std::min<int>(r.right, width - C)), static_cast<int16_t>(std::min<int>(r.bottom, height - C))};
+    }
+
     // Eight pieces around the target, none over it, so posted clicks land on the target itself.
     void PlaceFrame(TLBSWidget* root, const Rect* around) {
         if (Pointing) around = nullptr;
@@ -284,7 +381,7 @@ namespace ControllerSupport::Navigator {
             FrameAround = {};
             return;
         }
-        const Rect& r = *around;
+        const Rect r = OnScreen(root, *around, C);
         if (r.left != FrameAround.left || r.top != FrameAround.top || r.right != FrameAround.right || r.bottom != FrameAround.bottom) {
             FrameAround = r;
             const int16_t l = static_cast<int16_t>(r.left - C), t = static_cast<int16_t>(r.top - C);
@@ -298,6 +395,50 @@ namespace ControllerSupport::Navigator {
             }
         }
         for (TEWCustomPanelWidget* piece : Frame) {
+            if (!piece) continue;
+            if (!piece->isVisible) piece->isVisible = true;
+            if (root->childrenList->index_of(piece) < root->childrenList->index_of(Window)) piece->BubbleUp();
+        }
+    }
+
+    void PlaceArea(TLBSWidget* root, const Rect* around) {
+        if (!FrameImage || FrameRoot != root) around = nullptr;
+        constexpr int16_t C = 8, Margin = 4;
+        const auto S = static_cast<int16_t>(FrameSize);
+        const AtlasFrame frames[8] = {{0, 0, C, C}, {C, 0, static_cast<int16_t>(S - 2 * C), C}, {static_cast<int16_t>(S - C), 0, C, C},
+                                      {static_cast<int16_t>(S - C), C, C, static_cast<int16_t>(S - 2 * C)},
+                                      {static_cast<int16_t>(S - C), static_cast<int16_t>(S - C), C, C},
+                                      {C, static_cast<int16_t>(S - C), static_cast<int16_t>(S - 2 * C), C},
+                                      {0, static_cast<int16_t>(S - C), C, C}, {0, C, C, static_cast<int16_t>(S - 2 * C)}};
+        if (around) {
+            for (int i = 0; i < 8; i++) {
+                if (AreaFrame[i]) continue;
+                AreaFrame[i] = AddPiece(root, frames[i]);
+                if (AreaFrame[i]) AreaFrame[i]->color = Color(255, 255, 120, 20);
+            }
+        }
+        if (!around) {
+            for (TEWCustomPanelWidget* piece : AreaFrame) {
+                if (piece && piece->isVisible) piece->isVisible = false;
+            }
+            AreaAround = {};
+            return;
+        }
+        const Rect r = OnScreen(root, {static_cast<int16_t>(around->left - Margin), static_cast<int16_t>(around->top - Margin),
+                                       static_cast<int16_t>(around->right + Margin), static_cast<int16_t>(around->bottom + Margin)}, C);
+        if (r.left != AreaAround.left || r.top != AreaAround.top || r.right != AreaAround.right || r.bottom != AreaAround.bottom) {
+            AreaAround = r;
+            const int16_t l = static_cast<int16_t>(r.left - C), t = static_cast<int16_t>(r.top - C);
+            const int16_t rr = r.right, b = r.bottom;
+            const Rect rects[8] = {{l, t, r.left, r.top}, {r.left, t, rr, r.top}, {rr, t, static_cast<int16_t>(rr + C), r.top},
+                                   {rr, r.top, static_cast<int16_t>(rr + C), b}, {rr, b, static_cast<int16_t>(rr + C), static_cast<int16_t>(b + C)},
+                                   {r.left, b, rr, static_cast<int16_t>(b + C)}, {l, b, r.left, static_cast<int16_t>(b + C)},
+                                   {l, r.top, r.left, b}};
+            for (int i = 0; i < 8; i++) {
+                if (AreaFrame[i]) AreaFrame[i]->rect = rects[i];
+            }
+        }
+        for (TEWCustomPanelWidget* piece : AreaFrame) {
             if (!piece) continue;
             if (!piece->isVisible) piece->isVisible = true;
             if (root->childrenList->index_of(piece) < root->childrenList->index_of(Window)) piece->BubbleUp();
@@ -432,6 +573,144 @@ namespace ControllerSupport::Navigator {
         if (shown) KeepOnTop(root, Legend);
     }
 
+    TEWCustomPanelWidget* AddFill(TLBSWidget* root, const Color color) {
+        auto* fill = Widget::Create<TEWCustomPanelWidget>(CachedHost);
+        if (!fill || !Overlay::SlotImage.id) return fill;
+        constexpr int16_t C = 10;
+        delete[] fill->imageData.atlasFrames;
+        fill->imageData.imageName = Overlay::SlotImage.id;
+        fill->imageData.imageWidth = static_cast<int16_t>(Overlay::SlotImage.width);
+        fill->imageData.imageHeight = static_cast<int16_t>(Overlay::SlotImage.height);
+        fill->imageData.frameCount = 1;
+        fill->imageData.atlasFrames = new AtlasFrame[1]{{C, C, static_cast<int16_t>(Overlay::SlotImage.width - 2 * C),
+                                                         static_cast<int16_t>(Overlay::SlotImage.height - 2 * C)}};
+        fill->drawMode = 0;
+        fill->isMoveable = false;
+        fill->isInteractable = false;
+        fill->isVisible = false;
+        fill->color = color;
+        Overlay::Attach(root, fill);
+        return fill;
+    }
+
+    void ShowBadges(TLBSWidget* root, const std::vector<Group>& groups, const bool shown) {
+        const ptrdiff_t current = GroupOf(groups, Window);
+        const auto screenWidth = static_cast<int16_t>(root->rect.right - root->rect.left);
+        const auto screenHeight = static_cast<int16_t>(root->rect.bottom - root->rect.top);
+        for (size_t i = 0; i < groups.size() || i < Badges.size(); i++) {
+            const bool show = shown && current >= 0 && i < groups.size() && static_cast<ptrdiff_t>(i) != current;
+            if (show && i >= Badges.size()) {
+                constexpr int16_t Width = 34, Height = 24;
+                auto* box = Widget::Create<TLBSWidget>(CachedHost);
+                if (!box) break;
+                box->rect = {0, 0, Width, Height};
+                box->isVisible = false;
+                Overlay::Attach(root, box);
+                AddBoard(box, Width, Height);
+                TEWLabel* label = Overlay::AddLabel(box, 0, 6, Width, 3, L"");
+                if (label) label->isInteractable = false;
+                Badges.push_back({box, label, 0});
+            }
+            if (i >= Badges.size()) continue;
+            Badge& badge = Badges[i];
+            if (!show) {
+                if (badge.box->isVisible) badge.box->isVisible = false;
+                continue;
+            }
+            const int offset = static_cast<int>(static_cast<ptrdiff_t>(i) - current);
+            if (badge.shown != offset && badge.label) {
+                badge.label->SetText((offset > 0 ? L"+" + std::to_wstring(offset) : std::to_wstring(offset)).c_str());
+                badge.shown = offset;
+            }
+            const Rect& r = groups[i].bounds;
+            const auto width = static_cast<int16_t>(badge.box->rect.right - badge.box->rect.left);
+            const auto height = static_cast<int16_t>(badge.box->rect.bottom - badge.box->rect.top);
+            const auto left = static_cast<int16_t>(std::clamp((r.left + r.right - width) / 2, 0, screenWidth - width));
+            const int above = r.top - height - 2;
+            const auto top = static_cast<int16_t>(std::clamp(above >= 0 ? above : r.bottom + 2, 0, screenHeight - height));
+            if (badge.box->rect.left != left || badge.box->rect.top != top) {
+                badge.box->rect = {left, top, static_cast<int16_t>(left + width), static_cast<int16_t>(top + height)};
+            }
+            if (!badge.box->isVisible) badge.box->isVisible = true;
+            KeepOnTop(root, badge.box);
+        }
+    }
+
+    void EndPicking() {
+        Picking = false;
+        PickStarted = false;
+        Picked = nullptr;
+        if (Backdrop && Backdrop->isVisible) Backdrop->isVisible = false;
+        for (TEWCustomPanelWidget* piece : Pointer) {
+            if (piece && piece->isVisible) piece->isVisible = false;
+        }
+    }
+
+    void UpdatePicking(TLBSWidget* root, const XINPUT_GAMEPAD& pad, const std::vector<Group>& groups) {
+        if (!Backdrop) Backdrop = AddFill(root, Color(191, 0, 0, 0));
+        for (int i = 0; i < 4; i++) {
+            if (Pointer[i]) continue;
+            constexpr int16_t C = 8;
+            const auto S = static_cast<int16_t>(FrameSize);
+            const AtlasFrame corners[4] = {{0, 0, C, C}, {static_cast<int16_t>(S - C), 0, C, C},
+                                           {0, static_cast<int16_t>(S - C), C, C}, {static_cast<int16_t>(S - C), static_cast<int16_t>(S - C), C, C}};
+            if (FrameImage) Pointer[i] = AddPiece(root, corners[i]);
+        }
+        const auto width = static_cast<int16_t>(root->rect.right - root->rect.left);
+        const auto height = static_cast<int16_t>(root->rect.bottom - root->rect.top);
+        std::vector<TLBSWidget*> windows;
+        for (const Group& group : groups) windows.insert(windows.end(), group.members.begin(), group.members.end());
+        if (Backdrop) {
+            if (Backdrop->rect.right != width || Backdrop->rect.bottom != height) Backdrop->rect = {0, 0, width, height};
+            if (!Backdrop->isVisible) Backdrop->isVisible = true;
+            int32_t lowest = INT32_MAX;
+            for (TLBSWidget* window : windows) lowest = std::min(lowest, root->childrenList->index_of(window));
+            const int32_t index = root->childrenList->index_of(Backdrop);
+            if (lowest != INT32_MAX && index > lowest) root->childrenList->move_to_index(Backdrop, static_cast<uint32_t>(lowest));
+        }
+        const DWORD tick = GetTickCount();
+        if (!PickStarted) {
+            const ptrdiff_t current = GroupOf(groups, Window);
+            const POINT start = current >= 0 ? Centre(groups[current].bounds) : POINT{width / 2, height / 2};
+            PickX = static_cast<float>(start.x);
+            PickY = static_cast<float>(start.y);
+            PickTick = tick;
+            PickStarted = true;
+        }
+        const float seconds = std::min(static_cast<float>(tick - PickTick) / 1000.0f, 0.1f);
+        PickTick = tick;
+        float sx, sy;
+        ReadStick(pad.sThumbLX, pad.sThumbLY, LeftStickDeadzone, sx, sy);
+        constexpr float Speed = 1600.0f;
+        PickX = std::clamp(PickX + sx * Speed * seconds, 0.0f, static_cast<float>(width - 1));
+        PickY = std::clamp(PickY - sy * Speed * seconds, 0.0f, static_cast<float>(height - 1));
+        const auto x = static_cast<int16_t>(PickX), y = static_cast<int16_t>(PickY);
+        Picked = nullptr;
+        const Rect* pickedBounds = nullptr;
+        int32_t topmost = -1;
+        for (const Group& group : groups) {
+            for (TLBSWidget* window : group.members) {
+                const Rect& r = window->rect;
+                const int32_t index = root->childrenList->index_of(window);
+                if (x >= r.left && x < r.right && y >= r.top && y < r.bottom && index > topmost) {
+                    topmost = index;
+                    Picked = group.members.front();
+                    pickedBounds = &group.bounds;
+                }
+            }
+        }
+        PlaceFrame(root, pickedBounds);
+        constexpr int16_t C = 8;
+        const Rect rects[4] = {{static_cast<int16_t>(x - C), static_cast<int16_t>(y - C), x, y}, {x, static_cast<int16_t>(y - C), static_cast<int16_t>(x + C), y},
+                               {static_cast<int16_t>(x - C), y, x, static_cast<int16_t>(y + C)}, {x, y, static_cast<int16_t>(x + C), static_cast<int16_t>(y + C)}};
+        for (int i = 0; i < 4; i++) {
+            if (!Pointer[i]) continue;
+            if (Pointer[i]->rect.left != rects[i].left || Pointer[i]->rect.top != rects[i].top) Pointer[i]->rect = rects[i];
+            if (!Pointer[i]->isVisible) Pointer[i]->isVisible = true;
+            Pointer[i]->BubbleUp();
+        }
+    }
+
     void Select(TLBSWidget* root, const Target* target) {
         Selected = target ? target->widget : nullptr;
         SelectedRow = target ? target->row : -1;
@@ -467,7 +746,16 @@ namespace ControllerSupport::Navigator {
         }
         ShowLegend(root, true, always);
         Targets.clear();
-        CollectWindow(window, Targets);
+        const std::vector<Group> groups = OpenGroups(root);
+        const ptrdiff_t area = GroupOf(groups, window);
+        if (area >= 0) {
+            for (TLBSWidget* member : groups[area].members) CollectWindow(member, Targets);
+        } else {
+            CollectWindow(window, Targets);
+        }
+        Rect reach = Targets.empty() ? window->rect : Targets.front().rect;
+        for (const Target& target : Targets) reach = Union(reach, target.rect);
+        PlaceArea(root, &reach);
         MergeColumns(Targets);
         DropNested(Targets);
         if (window != Window) {
@@ -493,6 +781,32 @@ namespace ControllerSupport::Navigator {
         const WORD pressed = buttons & ~PreviousButtons;
         const WORD released = PreviousButtons & ~buttons;
         PreviousButtons = buttons;
+
+        if (pressed & XINPUT_GAMEPAD_LEFT_SHOULDER) LeftShoulderTick = GetTickCount();
+        if (buttons & XINPUT_GAMEPAD_LEFT_SHOULDER && LeftShoulderTick && GetTickCount() - LeftShoulderTick >= 300) Picking = true;
+        if (Picking) {
+            if (buttons & XINPUT_GAMEPAD_LEFT_SHOULDER) {
+                ShowBadges(root, groups, true);
+                UpdatePicking(root, pad, groups);
+                return true;
+            }
+            if (Picked && Picked != Window) {
+                Window = Picked;
+                Selected = nullptr;
+                Manual = true;
+            }
+            EndPicking();
+            LeftShoulderTick = 0;
+            WaitNeutral = true;
+            PlaceFrame(root, nullptr);
+            return true;
+        }
+        ShowBadges(root, groups, true);
+        WORD step = pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER;
+        if (released & XINPUT_GAMEPAD_LEFT_SHOULDER && LeftShoulderTick) {
+            step = XINPUT_GAMEPAD_LEFT_SHOULDER;
+            LeftShoulderTick = 0;
+        }
 
         float dx = 0.0f, dy = 0.0f;
         if (buttons & XINPUT_GAMEPAD_DPAD_LEFT) dx = -1.0f;
@@ -595,13 +909,13 @@ namespace ControllerSupport::Navigator {
         }
         if (pressed & XINPUT_GAMEPAD_B) PressKey(VK_ESCAPE);
         if (pressed & XINPUT_GAMEPAD_Y) PressKey(VK_RETURN);
-        if (pressed & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER)) {
-            const std::vector<TLBSWidget*> windows = OpenWindows(root);
-            if (windows.size() > 1) {
-                const auto at = std::ranges::find(windows, Window);
-                const ptrdiff_t index = at == windows.end() ? 0 : at - windows.begin();
-                const ptrdiff_t step = (pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER) ? 1 : -1;
-                Window = windows[(index + step + static_cast<ptrdiff_t>(windows.size())) % static_cast<ptrdiff_t>(windows.size())];
+        if (step) {
+            if (groups.size() > 1) {
+                const ptrdiff_t at = GroupOf(groups, Window);
+                const ptrdiff_t index = at < 0 ? 0 : at;
+                const ptrdiff_t by = (step & XINPUT_GAMEPAD_RIGHT_SHOULDER) ? 1 : -1;
+                const auto count = static_cast<ptrdiff_t>(groups.size());
+                Window = groups[(index + by + count) % count].members.front();
                 Selected = nullptr;
                 Manual = true;
             }
@@ -618,6 +932,15 @@ namespace ControllerSupport::Navigator {
         PointerShown = {-1, -1};
         PressPending = false;
         if (Legend && Legend->isVisible) Legend->isVisible = false;
+        EndPicking();
+        LeftShoulderTick = 0;
+        for (const Badge& badge : Badges) {
+            if (badge.box && badge.box->isVisible) badge.box->isVisible = false;
+        }
+        for (TEWCustomPanelWidget* piece : AreaFrame) {
+            if (piece && piece->isVisible) piece->isVisible = false;
+        }
+        AreaAround = {};
         if (restoreCursor) RestoreCursor();
         CursorSaved = false;
         Window = nullptr;
@@ -637,6 +960,22 @@ namespace ControllerSupport::Navigator {
         PointerShown = {-1, -1};
         if (Legend) Overlay::Detach(Legend);
         Legend = nullptr;
+        if (Backdrop) Overlay::Detach(Backdrop);
+        Backdrop = nullptr;
+        for (TEWCustomPanelWidget*& piece : Pointer) {
+            if (piece) Overlay::Detach(piece);
+            piece = nullptr;
+        }
+        for (TEWCustomPanelWidget*& piece : AreaFrame) {
+            if (piece) Overlay::Detach(piece);
+            piece = nullptr;
+        }
+        AreaAround = {};
+        for (const Badge& badge : Badges) {
+            if (badge.box) Overlay::Detach(badge.box);
+        }
+        Badges.clear();
+        Picking = false;
         FrameRoot = nullptr;
         FrameAround = {};
     }
