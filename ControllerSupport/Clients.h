@@ -11,5 +11,7 @@ namespace ControllerSupport::Clients {
     void Publish(const std::string& characterName);
     std::vector<Client> List();
     void SwitchTo(const Client& client);
+    void MarkGamepadSwitch(DWORD pid);
+    bool TakeGamepadSwitch();
     void Withdraw();
 }

@@ -315,7 +315,13 @@ extern "C" {
             PadResult = ERROR_DEVICE_NOT_CONNECTED;
         }
         // Coming from another client the sticks may still be tilted from picking it.
-        if (focused && !wasFocused) Radial::StartSettle();
+        if (focused && !wasFocused) {
+            Radial::StartSettle();
+            if (Clients::TakeGamepadSwitch()) {
+                LastPadInputTick = GetTickCount();
+                GetCursorPos(&LastCursor);
+            }
+        }
         wasFocused = focused;
         UpdateInputMode(RootWidget);
         const TSceneManager* scene = GetSceneManager();

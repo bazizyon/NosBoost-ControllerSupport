@@ -106,7 +106,40 @@ namespace ControllerSupport::Clients {
         SetForegroundWindow(client.window);
     }
 
+    struct Switch {
+        volatile LONG pid;
+        DWORD tick;
+    };
+    HANDLE SwitchMapping = nullptr;
+    Switch* SwitchNote = nullptr;
+
+    Switch* OpenSwitch() {
+        if (SwitchNote) return SwitchNote;
+        SwitchMapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Switch), L"Local\\NosBoostGamepadSwitch");
+        if (!SwitchMapping) return nullptr;
+        SwitchNote = static_cast<Switch*>(MapViewOfFile(SwitchMapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Switch)));
+        return SwitchNote;
+    }
+
+    void MarkGamepadSwitch(const DWORD pid) {
+        if (Switch* note = OpenSwitch()) {
+            note->tick = GetTickCount();
+            note->pid = static_cast<LONG>(pid);
+        }
+    }
+
+    bool TakeGamepadSwitch() {
+        Switch* note = OpenSwitch();
+        if (!note || note->pid != static_cast<LONG>(GetCurrentProcessId()) || GetTickCount() - note->tick > 3000) return false;
+        note->pid = 0;
+        return true;
+    }
+
     void Withdraw() {
+        if (SwitchNote) UnmapViewOfFile(SwitchNote);
+        if (SwitchMapping) CloseHandle(SwitchMapping);
+        SwitchNote = nullptr;
+        SwitchMapping = nullptr;
         if (!Shared) return;
         for (Row& row : Shared->rows) {
             if (row.pid == static_cast<LONG>(GetCurrentProcessId())) row.pid = 0;

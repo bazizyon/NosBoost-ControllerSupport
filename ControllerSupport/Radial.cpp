@@ -593,6 +593,7 @@ namespace ControllerSupport::Radial {
         switch (Run(ClientRing, root, buttons, pad, picked)) {
         case Step::Picked:
             if (picked >= 0 && picked < static_cast<int>(ClientList.size()) && ClientList[picked].pid != GetCurrentProcessId()) {
+                Clients::MarkGamepadSwitch(ClientList[picked].pid);
                 Clients::SwitchTo(ClientList[picked]);
             }
             StartSettle();
