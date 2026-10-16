@@ -69,7 +69,8 @@ namespace ControllerSupport {
             return 0.0f;
         }
         // The SDK has the two damper names swapped: VerticalRotDamper is the horizontal one.
-        return *reinterpret_cast<float*>(reinterpret_cast<uintptr_t>(Scene->camera->VerticalRotDamper) + 0x14);
+        const auto damper = reinterpret_cast<uintptr_t>(Scene->camera->VerticalRotDamper);
+        return *reinterpret_cast<float*>(damper + 0x60) + *reinterpret_cast<float*>(damper + 0x14);
     }
 
     void UpdateCamera(const float DeltaSeconds, const TLBSWidget* root) {
