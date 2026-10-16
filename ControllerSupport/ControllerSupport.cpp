@@ -128,6 +128,9 @@ namespace ControllerSupport {
         }
     }
 
+    bool StandStill = false;
+    bool HoldStill = false;
+
     void UpdateButtons(const TLBSWidget* root) {
         const WORD buttons = PadState.Gamepad.wButtons;
         const WORD pressed = buttons & ~PreviousButtons;
@@ -138,7 +141,10 @@ namespace ControllerSupport {
             const Overlay::Binding& binding = Overlay::Bindings[layer][cell];
             if (!binding.set) continue;
             if (!binding.action || Overlay::IsBarSkill(binding.action)) {
-                if (Overlay::Cast(layer, cell)) PauseMovement();
+                if (Overlay::Cast(layer, cell)) {
+                    PauseMovement();
+                    if (StandStill && !binding.action && binding.kind != Overlay::ItemKind) HoldStill = true;
+                }
                 continue;
             }
             RunAction(binding.action, root);
@@ -261,6 +267,7 @@ extern "C" {
         LoadXInput();
         Overlay::GridMode = GetPrivateProfileIntA("Settings", "Grid", 0, Overlay::IniPath().c_str()) != 0;
         Overlay::AutoTarget = GetPrivateProfileIntA("Settings", "AutoTarget", 1, Overlay::IniPath().c_str()) != 0;
+        StandStill = GetPrivateProfileIntA("Settings", "StandStill", 0, Overlay::IniPath().c_str()) != 0;
     }
 
     __declspec(dllexport) void ModShutdown() {
@@ -387,17 +394,19 @@ extern "C" {
                 MoveX = RotatedX;
                 MoveY = RotatedY;
             }
+            const bool Held = LeftMagnitude > LeftStickDeadzone;
+            if (HoldStill && !Held) HoldStill = false;
             // A skill was just cast, a stop here would cancel it.
-            if (Now < MovementPausedUntil) {
+            if (Now < MovementPausedUntil || HoldStill) {
                 WasWalking = false;
                 return;
             }
-            const bool Held = LeftMagnitude > LeftStickDeadzone;
             const float Tilt = Held ? std::min((LeftMagnitude - LeftStickDeadzone) / (MaxObservedStickValue - LeftStickDeadzone), 1.0f) : 0.0f;
             SmoothWalk(RootWidget, MoveX, MoveY, Tilt);
             return;
         }
-        if (LeftMagnitude > LeftStickDeadzone && Now >= NextMoveAllowedAt && Now >= MovementPausedUntil) {
+        if (HoldStill && LeftMagnitude <= LeftStickDeadzone) HoldStill = false;
+        if (LeftMagnitude > LeftStickDeadzone && Now >= NextMoveAllowedAt && Now >= MovementPausedUntil && !HoldStill) {
             float MoveX = static_cast<float>(StickX) / MaxObservedStickValue;
             float MoveY = static_cast<float>(StickY) / MaxObservedStickValue;
             if (CameraRelativeMovement) {
@@ -429,6 +438,9 @@ extern "C" {
             ImGui::Checkbox("Edit gamepad bars (drag skills onto the slots)", &Overlay::EditMode);
             if (ImGui::Checkbox("Auto-target on skills", &Overlay::AutoTarget)) {
                 WritePrivateProfileStringA("Settings", "AutoTarget", Overlay::AutoTarget ? "1" : "0", Overlay::IniPath().c_str());
+            }
+            if (ImGui::Checkbox("Stand still after skills", &StandStill)) {
+                WritePrivateProfileStringA("Settings", "StandStill", StandStill ? "1" : "0", Overlay::IniPath().c_str());
             }
             if (ImGui::Checkbox("Show all bars at once", &Overlay::GridMode)) {
                 WritePrivateProfileStringA("Settings", "Grid", Overlay::GridMode ? "1" : "0", Overlay::IniPath().c_str());
