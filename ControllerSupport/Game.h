@@ -30,6 +30,8 @@ namespace ControllerSupport {
     inline uintptr_t moveFunction;
     inline uintptr_t rotateByFunction;
     inline uintptr_t petsFollowFunction;
+    inline uintptr_t petMoveFunction;
+    inline uintptr_t petResetFunction;
     inline uintptr_t stopActionFunction;
     inline uintptr_t selectByIdFunction;
     inline uintptr_t talkFunction;
@@ -46,6 +48,7 @@ namespace ControllerSupport {
     void Initialize();
     void FindRotateBy();
     void FindPetsFollow();
+    void FindPetMove();
     void FindStopAction();
     void FindSelectById();
     void FindTalk();
@@ -65,6 +68,8 @@ namespace ControllerSupport {
     uintptr_t GetPlayerObjManagerPtr();
     __declspec(noinline) void RotateBy(TLBSRotDamper* damper, float delta);
     __declspec(noinline) void PetsFollow(TLBSWidget* navi, int x, int y);
+    __declspec(noinline) void PetMove(void* pet, int x, int y);
+    __declspec(noinline) void PetReset(void* pet);
     __declspec(noinline) void StopAction();
     __declspec(noinline) void SelectTarget(const TMapObjBase* entity);
     __declspec(noinline) void TalkTo(const TMapObjBase* npc);

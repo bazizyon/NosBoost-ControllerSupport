@@ -8,6 +8,7 @@
 #include "Radial.h"
 #include "Clients.h"
 #include "Keyboard.h"
+#include "PetStay.h"
 #include "imgui_internal.h"
 
 namespace ControllerSupport {
@@ -113,8 +114,8 @@ namespace ControllerSupport {
             case Overlay::Sit: PressKey('C'); PauseMovement(); break;
             case Overlay::Specialist: PressKey('G'); PauseMovement(); break;
             case Overlay::PartnerSpecialist: PressKey('H'); PauseMovement(); break;
-            case Overlay::PetsFollow: PressKey('D'); PauseMovement(); break;
-            case Overlay::PetsStop: PressKey('S'); PauseMovement(); break;
+            case Overlay::PetsFollow: PetStay::Disarm(); PressKey('D'); PauseMovement(); break;
+            case Overlay::PetsStop: PetStay::Arm(); PressKey('S'); PauseMovement(); break;
             case Overlay::Chat: PressKey(VK_RETURN); break;
             case Overlay::ModsMenu: PressKey(VK_F9); break;
             case Overlay::TalkToNpc: TalkToNearestNpc(); break;
@@ -255,19 +256,21 @@ extern "C" {
         Initialize();
         FindRotateBy();
         FindPetsFollow();
+        FindPetMove();
         FindStopAction();
         FindSelectById();
         FindTalk();
 
         FindWalkTargetGlobal();
         Safety::Verify(Host, {{"RotateBy", rotateByFunction}, {"MoveTo", moveFunction},
-                              {"pet command", petsFollowFunction}, {"stop action", stopActionFunction},
+                              {"pet command", petsFollowFunction}, {"pet move", petMoveFunction}, {"pet reset", petResetFunction}, {"stop action", stopActionFunction},
                               {"select by id", selectByIdFunction}, {"npc talk", talkFunction}, {"cooldown sweep", Overlay::FindSetElapsed()},
                               {"cooldown length", Overlay::FindSetLength()}, {"cooldown running", Overlay::FindSetRunning()}});
         LoadXInput();
         Overlay::GridMode = GetPrivateProfileIntA("Settings", "Grid", 0, Overlay::IniPath().c_str()) != 0;
         Overlay::AutoTarget = GetPrivateProfileIntA("Settings", "AutoTarget", 1, Overlay::IniPath().c_str()) != 0;
         StandStill = GetPrivateProfileIntA("Settings", "StandStill", 0, Overlay::IniPath().c_str()) != 0;
+        PetStay::Enabled = GetPrivateProfileIntA("Settings", "KeepStay", 1, Overlay::IniPath().c_str()) != 0;
     }
 
     __declspec(dllexport) void ModShutdown() {
@@ -305,6 +308,7 @@ extern "C" {
         }
 
         if (GameFocused()) Keyboard::Pump(const_cast<TLBSWidget*>(RootWidget));
+        PetStay::Update(RootWidget);
         PadState = {};
         PadResult = getState ? getState(0, &PadState) : ERROR_DEVICE_NOT_CONNECTED;
         // Another window or another client has the focus, the gamepad isn't ours then.
@@ -449,6 +453,10 @@ extern "C" {
             }
             if (ImGui::Checkbox("Stand still after skills", &StandStill)) {
                 WritePrivateProfileStringA("Settings", "StandStill", StandStill ? "1" : "0", Overlay::IniPath().c_str());
+            }
+            if (ImGui::Checkbox("Keep pets staying after they die", &PetStay::Enabled)) {
+                WritePrivateProfileStringA("Settings", "KeepStay", PetStay::Enabled ? "1" : "0", Overlay::IniPath().c_str());
+                if (!PetStay::Enabled) PetStay::Disarm();
             }
             if (ImGui::Checkbox("Show all bars at once", &Overlay::GridMode)) {
                 WritePrivateProfileStringA("Settings", "Grid", Overlay::GridMode ? "1" : "0", Overlay::IniPath().c_str());

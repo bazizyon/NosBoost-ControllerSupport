@@ -93,6 +93,15 @@ namespace ControllerSupport {
         petsFollowFunction = FindPattern(PETS_P, PETS_MASK, nullptr, 0);
     }
 
+    void FindPetMove() {
+        const BYTE P[] = {0x55, 0x8B, 0xEC, 0x83, 0xC4, 0xE4, 0x53, 0x56, 0x57, 0x8B, 0xF9, 0x89, 0x55, 0xFC, 0x8B, 0xD8,
+                          0xC6, 0x45, 0xFB, 0x00, 0x8B, 0xC3, 0xE8};
+        petMoveFunction = FindPattern(P, "xxxxxxxxxxxxxxxxxxxxxxx", nullptr, 0);
+        const BYTE R[] = {0xC6, 0x40, 0x13, 0x00, 0xC7, 0x40, 0x14, 0xFF, 0xFF, 0xFF, 0xFF, 0x33, 0xD2, 0x88, 0x50, 0x11,
+                          0x88, 0x50, 0x12, 0xC6, 0x40, 0x40, 0x00, 0x80, 0x78, 0x30};
+        petResetFunction = FindPattern(R, "xxxxxxxxxxxxxxxxxxxxxxxxxx", nullptr, 0);
+    }
+
     void FindStopAction() {
         const BYTE STOP_P[] = {
             0x80, 0x78, 0x14, 0x00,
@@ -310,6 +319,29 @@ namespace ControllerSupport {
         _asm {
             mov edx, mapPos
             mov eax, navi
+            call function
+        }
+    }
+
+    __declspec(noinline) void PetMove(void* pet, int x, int y) {
+        if (!GameCallsAllowed || !petMoveFunction || !pet) return;
+        uint32_t mapPos = (y & 0xFFFF) << 16 | x & 0xFFFF;
+        uintptr_t function = petMoveFunction;
+        _asm {
+            push 1
+            push 1
+            xor ecx, ecx
+            mov edx, mapPos
+            mov eax, pet
+            call function
+        }
+    }
+
+    __declspec(noinline) void PetReset(void* pet) {
+        if (!GameCallsAllowed || !petResetFunction || !pet) return;
+        uintptr_t function = petResetFunction;
+        _asm {
+            mov eax, pet
             call function
         }
     }
