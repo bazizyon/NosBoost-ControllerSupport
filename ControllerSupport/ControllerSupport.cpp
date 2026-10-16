@@ -310,6 +310,8 @@ extern "C" {
         // Another window or another client has the focus, the gamepad isn't ours then.
         static bool wasFocused = false;
         const bool focused = GameFocused();
+        Unfocused = !focused;
+        if (focused && !wasFocused) GetCursorPos(&LastCursor);
         if (!focused) {
             PadState = {};
             PadResult = ERROR_DEVICE_NOT_CONNECTED;

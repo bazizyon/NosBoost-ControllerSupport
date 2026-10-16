@@ -14,6 +14,7 @@ namespace ControllerSupport {
     void PauseMovement();
 
     inline bool PadIsActive = false;
+    inline bool Unfocused = false;
     inline DWORD LastPadInputTick = 0;
     inline DWORD LastKeyboardMouseTick = 0;
     inline POINT LastCursor{};

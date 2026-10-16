@@ -68,6 +68,10 @@ namespace ControllerSupport {
     }
 
     void UpdateInputMode(const TLBSWidget* root) {
+        if (Unfocused) {
+            UpdateBars(root);
+            return;
+        }
         if (PadResult != ERROR_SUCCESS) {
             LastPadInputTick = 0;
         }
