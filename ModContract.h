@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <imgui.h>
 
@@ -26,6 +27,8 @@ struct TickContext {
     int32_t playerX;  // -1 when no character is loaded
     int32_t playerY;
     int32_t mapId;    // -1 until the first map change after NosBoost loads
+    int32_t mapWidth; // map grid size in cells, -1 when no map is loaded
+    int32_t mapHeight;
 };
 
 namespace Packet {
@@ -78,6 +81,16 @@ enum class ModHealthLevel : uint32_t {
 // never cache the pointer, and never resolve it from inside your own
 // ModStartup, since mod load order is arbitrary and the other mod may
 // not exist yet at that point.
+enum ModEntryFlags : uint32_t {
+    ModEntryStarted = 1,
+};
+
+struct ModEntry {
+    uint32_t StructSize;
+    const char* Name;
+    uint32_t Flags;
+};
+
 struct ModHost {
     void(* SubscribePacket)(const char* Header, Packet::ErasedPacketHandler Trampoline, void* HandlerPtr);
     void(* UnsubscribePacket)(const char* Header, void* HandlerPtr);
@@ -104,7 +117,32 @@ struct ModHost {
 
     // PNG bytes into the game's UI texture cache. Returns the image id (imageData.imageName), 0 if it fails.
     int32_t(* LoadUiImage)(const void* PngData, uint32_t Size, uint16_t* Width, uint16_t* Height);
+
+    // Sees every packet in both directions, read only. One per mod, nullptr removes it.
+    void(* SetRawPacketObserver)(void(* Observer)(const char* Packet, bool IsSend));
+
+    // Draws a PNG instead of a game texture. Cache 0 is map and characters, 1 effects, 2 UI.
+    bool(* ReplaceGameTexture)(uint32_t Cache, int32_t TextureId, const void* PngData, uint32_t Size);
+    // Puts the game's own texture back. Also happens when the mod unloads.
+    void(* RestoreGameTexture)(uint32_t Cache, int32_t TextureId);
+
+    // Like LoadUiImage but for any texture cache. Returns the new texture id, 0 if it fails.
+    int32_t(* LoadGameImage)(uint32_t Cache, const void* PngData, uint32_t Size, uint16_t* Width, uint16_t* Height);
+    // Adds an effect in NSeffData format, its first u32 is the id. The game can spawn it like its own.
+    bool(* RegisterEffect)(const void* Definition, uint32_t Size);
+
+    void(* SetEscapeClose)(TLBSWidget* Window, void(* Close)(void* Argument), void* Argument);
+
+    // Hands a packet to the game as if the server had sent it. Nothing goes to the server.
+    void(* InjectReceiveRawPacket)(const char* Packet);
+
+    const char*(* AccountName)();
+
+    bool(* GetModEntry)(uint32_t Index, ModEntry* Out);
+    void(* ToggleModWindow)(const char* ModName);
 };
+
+#define HostHas(HostSize, Function) (offsetof(ModHost, Function) + sizeof(ModHost::Function) <= (HostSize))
 
 namespace Packet {
     template <typename PacketT>
@@ -175,6 +213,7 @@ namespace Widget {
 // void ModToggleMainWindow();
 //     Called on the mod's F9-menu click -- flip your own visibility flag.
 using ModGetRequirementsFn = const ModClassRequirement*(*)(size_t*);
+using ModStartFn = void(*)(ImGuiContext*, ImGuiMemAllocFunc, ImGuiMemFreeFunc, void*, const ModHost*, uint32_t);
 using ModStartupFn = void(*)(ImGuiContext*, ImGuiMemAllocFunc, ImGuiMemFreeFunc, void*, const ModHost*);
 using ModShutdownFn = void(*)();
 using ModTickFn = void(__cdecl*)(TLBSWidget*, TickContext);
