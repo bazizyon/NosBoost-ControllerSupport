@@ -353,6 +353,7 @@ namespace ControllerSupport::Overlay {
     }
 
     void Show(Panel& panel, const bool shown, const Binding (&bindings)[8]) {
+        if (!shown && !panel.shown && (!panel.container || !panel.container->isVisible)) return;
         for (int i = 0; i < 8; i++) ShowSlot(panel.slots[i], bindings[i]);
         if (panel.shown == shown || !panel.container) return;
         panel.shown = shown;

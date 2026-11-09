@@ -123,14 +123,21 @@ namespace ControllerSupport::Overlay {
             AppliedEditMode = EditMode;
             BuildBars(root, width, height);
         }
-        TrackCharacter(root);
+        const bool barsInUse = padActive || EditMode || Casting.active;
+        static DWORD nextTrack = 0;
+        if (barsInUse || static_cast<int32_t>(GetTickCount() - nextTrack) >= 0) {
+            TrackCharacter(root);
+            nextTrack = GetTickCount() + 500;
+        }
         UpdateLoad(root);
         StepCast();
-        LinkRecasts(root);
-        ResolveSkills(root);
-        ShowMotions(root);
-        ShowBarSkills(root);
-        SyncCooldowns(root);
+        if (barsInUse) {
+            LinkRecasts(root);
+            ResolveSkills(root);
+            ShowMotions(root);
+            ShowBarSkills(root);
+            SyncCooldowns(root);
+        }
         UpdateHint(root, padActive && !EditMode && !AppliedGridMode);
         if (EditMode) {
             WatchDrag(root, mouseX, mouseY);
