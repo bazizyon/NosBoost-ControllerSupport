@@ -310,15 +310,33 @@ extern "C" {
         if (GameFocused()) Keyboard::Pump(const_cast<TLBSWidget*>(RootWidget));
         PetStay::Update(RootWidget);
         PadState = {};
-        PadResult = getState ? getState(0, &PadState) : ERROR_DEVICE_NOT_CONNECTED;
         // Another window or another client has the focus, the gamepad isn't ours then.
         static bool wasFocused = false;
         const bool focused = GameFocused();
         Unfocused = !focused;
         if (focused && !wasFocused) GetCursorPos(&LastCursor);
+        static DWORD nextPadProbe = 0;
+        static UINT seenDevices = UINT_MAX;
+        static DWORD nextDeviceCheck = 0;
+        const DWORD tickNow = GetTickCount();
+        if (focused && !wasFocused) nextPadProbe = tickNow;
+        if (focused && PadResult != ERROR_SUCCESS && static_cast<int32_t>(tickNow - nextDeviceCheck) >= 0) {
+            nextDeviceCheck = tickNow + 500;
+            UINT devices = 0;
+            GetRawInputDeviceList(nullptr, &devices, sizeof(RAWINPUTDEVICELIST));
+            if (devices != seenDevices) {
+                seenDevices = devices;
+                nextPadProbe = tickNow;
+            }
+        }
         if (!focused) {
-            PadState = {};
             PadResult = ERROR_DEVICE_NOT_CONNECTED;
+        } else if (PadResult == ERROR_SUCCESS || static_cast<int32_t>(tickNow - nextPadProbe) >= 0) {
+            PadResult = getState ? getState(0, &PadState) : ERROR_DEVICE_NOT_CONNECTED;
+            if (PadResult != ERROR_SUCCESS) {
+                PadState = {};
+                nextPadProbe = tickNow + 10000;
+            }
         }
         // Coming from another client the sticks may still be tilted from picking it.
         if (focused && !wasFocused) {

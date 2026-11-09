@@ -85,7 +85,7 @@ namespace ControllerSupport {
             || pastDeadzone(pad.sThumbRX, pad.sThumbRY, RightStickDeadzone)) {
             LastPadInputTick = GetTickCount();
         }
-        if (KeyboardOrMouseUsed()) {
+        if (LastPadInputTick && KeyboardOrMouseUsed()) {
             LastKeyboardMouseTick = GetTickCount();
         }
         PadIsActive = LastPadInputTick && static_cast<int>(LastPadInputTick - LastKeyboardMouseTick) >= 0;
