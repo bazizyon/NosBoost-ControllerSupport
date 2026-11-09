@@ -1,3 +1,5 @@
+#include <unordered_map>
+#include <cstring>
 #include "Game.h"
 #include "Camera.h"
 #include "Input.h"
@@ -79,12 +81,23 @@ namespace ControllerSupport::Overlay {
             }
             return true;
         }
+        static char lines[8192];
+        const DWORD length = GetPrivateProfileSectionA(section.c_str(), lines, sizeof(lines), path.c_str());
+        std::unordered_map<std::string, std::string> saved;
+        for (const char* line = lines; line < lines + length && *line; line += std::strlen(line) + 1) {
+            const char* equals = std::strchr(line, '=');
+            if (equals) saved[std::string(line, equals)] = equals + 1;
+        }
         bool anyMissing = false;
         for (int layer = 0; layer < LayerCount; layer++) {
             for (int cell = 0; cell < 8; cell++) {
                 char value[32]{};
                 const std::string key = "L" + std::to_string(layer) + "C" + std::to_string(cell);
-                if (!Fixed(layer)) GetPrivateProfileStringA(section.c_str(), key.c_str(), "", value, sizeof(value), path.c_str());
+                if (!Fixed(layer)) {
+                    if (const auto found = saved.find(key); found != saved.end()) {
+                        std::strncpy(value, found->second.c_str(), sizeof(value) - 1);
+                    }
+                }
                 int kind = 0, tab = 0, index = 0;
                 if (!value[0] && DefaultActions[layer][cell]) {
                     Binding& binding = Bindings[layer][cell];
@@ -165,6 +178,10 @@ namespace ControllerSupport::Overlay {
 
     void UpdateLoad(const TLBSWidget* root) {
         if (!LoadPending || CharacterName.empty() || !Panels[Base].container) return;
+        static DWORD nextTry = 0;
+        const DWORD now = GetTickCount();
+        if (static_cast<int32_t>(now - nextTry) < 0) return;
+        nextTry = now + 250;
         if (LoadBindings(root) || static_cast<int32_t>(GetTickCount() - LoadDeadline) > 0) LoadPending = false;
     }
 }
