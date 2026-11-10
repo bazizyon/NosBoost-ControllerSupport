@@ -1,9 +1,11 @@
 #include "Game.h"
+#include "Camera.h"
 #include "Overlay.h"
 #include "Navigator.h"
 #include "Radial.h"
 #include "Clients.h"
 #include "Keyboard.h"
+#include "ChatClient.h"
 
 namespace ControllerSupport::Radial {
     // The game's interface atlas, the task bar icons have their hover look one row below.
@@ -11,7 +13,7 @@ namespace ControllerSupport::Radial {
     constexpr DWORD HoldTime = 300;
     constexpr float IconScale = 1.6f;
 
-    enum Where { TaskBar, TaskBarText, RootButton, MiniMap, Key, Motion };
+    enum Where { TaskBar, TaskBarText, RootButton, MiniMap, Key, Motion, ModList, EditBars, NextLayout };
 
     struct Entry {
         const wchar_t* name;
@@ -37,6 +39,9 @@ namespace ControllerSupport::Radial {
         {L"Time Circle", L"", Motion, {}, {}, 10},
         {L"Celestial Spire Catacombs", L"", Motion, {}, {}, 13},
         {L"Mini-land", L"", TaskBar, {150, 0, 30, 30}, {150, 30, 30, 30}, 0},
+        {L"Mods", L"Mods", ModList, {}, {}, 0},
+        {L"Edit gamepad bars", L"Edit bars", EditBars, {}, {}, 0},
+        {L"Next bar layout", L"Layout", NextLayout, {}, {}, 0},
         {L"Server selection", L"Server", TaskBarText, {}, {}, 1},
     };
     constexpr int Count = static_cast<int>(std::size(Entries));
@@ -80,6 +85,8 @@ namespace ControllerSupport::Radial {
 
     Ring GameRing{XINPUT_GAMEPAD_BACK};
     Ring ClientRing{XINPUT_GAMEPAD_START};
+    Ring ModRing{0};
+    std::vector<std::string> ModNames;
     std::vector<Clients::Client> ClientList;
 
     // Sticks still tilted when a radial closes or the client gets focus are ignored until let go, a second at most.
@@ -425,6 +432,8 @@ namespace ControllerSupport::Radial {
 
     enum class Step { Idle, Busy, Tapped, Picked };
 
+    void Point(Ring& ring, const XINPUT_GAMEPAD& pad, DWORD now, bool sticky);
+
     Step Run(Ring& ring, TLBSWidget* root, const WORD buttons, const XINPUT_GAMEPAD& pad, int& picked) {
         const bool down = (buttons & ring.button) != 0;
         const DWORD now = GetTickCount();
@@ -464,7 +473,11 @@ namespace ControllerSupport::Radial {
             ring.menu->isVisible = true;
             ring.menu->BubbleUp();
         }
-        // Either stick, the button can be held with either thumb.
+        Point(ring, pad, now, false);
+        return Step::Busy;
+    }
+
+    void Point(Ring& ring, const XINPUT_GAMEPAD& pad, const DWORD now, const bool sticky) {
         float x = pad.sThumbLX / 32767.0f, y = pad.sThumbLY / 32767.0f;
         const float rx = pad.sThumbRX / 32767.0f, ry = pad.sThumbRY / 32767.0f;
         if (rx * rx + ry * ry > x * x + y * y) {
@@ -478,11 +491,71 @@ namespace ControllerSupport::Radial {
             const int slot = static_cast<int>(std::lround(angle / 6.2831853f * spacing)) % spacing;
             ring.choice = slot;
             ring.lastTilt = now;
-        } else if (now - ring.lastTilt >= 200) {
+        } else if (!sticky && now - ring.lastTilt >= 200) {
             ring.choice = -1;
         }
         ShowChoice(ring);
-        return Step::Busy;
+    }
+
+    std::vector<Item> ModItems() {
+        ModNames.clear();
+        std::vector<Item> items;
+        if (!CachedHost || !HostHas(CachedHostSize, GetModEntry) || !HostHas(CachedHostSize, ToggleModWindow)) return items;
+        for (uint32_t i = 0; i < 256; i++) {
+            ModEntry entry{sizeof(ModEntry)};
+            if (!CachedHost->GetModEntry(i, &entry)) break;
+            if (!(entry.Flags & ModEntryStarted) || !entry.Name) continue;
+            ModNames.emplace_back(entry.Name);
+            Item item;
+            const int length = MultiByteToWideChar(CP_UTF8, 0, entry.Name, -1, nullptr, 0);
+            item.name.resize(length > 0 ? length - 1 : 0);
+            MultiByteToWideChar(CP_UTF8, 0, entry.Name, -1, item.name.data(), length);
+            item.label = item.name;
+            items.push_back(std::move(item));
+        }
+        return items;
+    }
+
+    void OpenModRing(TLBSWidget* root, const WORD buttons) {
+        std::vector<Item> items = ModItems();
+        if (items.empty()) {
+            if (!HostHas(CachedHostSize, ToggleModWindow)) Chat::Post(CachedHost, "ControllerSupport", "The mods list needs a newer NosBoost.");
+            return;
+        }
+        ModRing.page = 0;
+        Build(ModRing, root, std::move(items));
+        if (!ModRing.menu) return;
+        ModRing.choice = -1;
+        ModRing.previous = buttons;
+        ModRing.menu->isVisible = true;
+        ModRing.menu->BubbleUp();
+    }
+
+    void RunModRing(TLBSWidget* root, const WORD buttons, const XINPUT_GAMEPAD& pad) {
+        const WORD pressed = buttons & ~ModRing.previous;
+        ModRing.previous = buttons;
+        if (pressed & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_BACK)) {
+            Close(ModRing);
+            StartSettle();
+            return;
+        }
+        if ((pressed & XINPUT_GAMEPAD_A) && ModRing.choice >= 0 && ModRing.choice < ModRing.count) {
+            const int index = ModRing.first + ModRing.choice;
+            if (index < static_cast<int>(ModNames.size())) CachedHost->ToggleModWindow(ModNames[index].c_str());
+            Close(ModRing);
+            StartSettle();
+            return;
+        }
+        const int turn = (pressed & XINPUT_GAMEPAD_RIGHT_SHOULDER ? 1 : 0) - (pressed & XINPUT_GAMEPAD_LEFT_SHOULDER ? 1 : 0);
+        if (turn && Pages(ModRing) > 1) {
+            ModRing.page = (ModRing.page + turn + Pages(ModRing)) % Pages(ModRing);
+            BuildPage(ModRing, root);
+            if (!ModRing.menu) return;
+            ModRing.choice = -1;
+            ModRing.menu->isVisible = true;
+            ModRing.menu->BubbleUp();
+        }
+        Point(ModRing, pad, GetTickCount(), true);
     }
 
     void StartMotion(const int index) {
@@ -524,7 +597,7 @@ namespace ControllerSupport::Radial {
     }
 
     bool IsOpen() {
-        return IsOpen(GameRing) || IsOpen(ClientRing) || Using.active;
+        return IsOpen(GameRing) || IsOpen(ClientRing) || IsOpen(ModRing) || Using.active;
     }
 
     // Until the window it opened shows, or the bar would flash in between.
@@ -534,10 +607,12 @@ namespace ControllerSupport::Radial {
 
     void Settle(XINPUT_GAMEPAD& pad) {
         if (!SettleLeft && !SettleRight) return;
-        const auto resting = [](const SHORT x, const SHORT y) { return x * x + y * y < 8000 * 8000; };
+        const auto resting = [](const SHORT x, const SHORT y, const float deadzone) {
+            return static_cast<float>(x) * x + static_cast<float>(y) * y < deadzone * deadzone;
+        };
         if (static_cast<int32_t>(GetTickCount() - SettleUntil) > 0) SettleLeft = SettleRight = false;
-        if (SettleLeft && resting(pad.sThumbLX, pad.sThumbLY)) SettleLeft = false;
-        if (SettleRight && resting(pad.sThumbRX, pad.sThumbRY)) SettleRight = false;
+        if (SettleLeft && resting(pad.sThumbLX, pad.sThumbLY, LeftStickDeadzone)) SettleLeft = false;
+        if (SettleRight && resting(pad.sThumbRX, pad.sThumbRY, RightStickDeadzone)) SettleRight = false;
         if (SettleLeft) pad.sThumbLX = pad.sThumbLY = 0;
         if (SettleRight) pad.sThumbRX = pad.sThumbRY = 0;
     }
@@ -567,6 +642,10 @@ namespace ControllerSupport::Radial {
             Close(GameRing);
             pad.wButtons |= buttons & XINPUT_GAMEPAD_BACK;
         }
+        if (inGame && IsOpen(ModRing)) {
+            RunModRing(root, buttons, pad);
+            return true;
+        }
         // One ring at a time, the other button waits.
         if (inGame && !ClientRing.held) {
             switch (Run(GameRing, root, buttons, pad, picked)) {
@@ -577,6 +656,14 @@ namespace ControllerSupport::Radial {
             case Step::Picked:
                 if (picked >= 0 && Entries[picked].where == Motion) {
                     StartMotion(picked);
+                } else if (picked >= 0 && Entries[picked].where == ModList) {
+                    OpenModRing(root, buttons);
+                } else if (picked >= 0 && Entries[picked].where == EditBars) {
+                    Overlay::EditMode = !Overlay::EditMode;
+                } else if (picked >= 0 && Entries[picked].where == NextLayout) {
+                    Overlay::SwitchBarSet((Overlay::BarSet + 1) % Overlay::BarSetCount);
+                    const std::string line = "Bar layout " + std::to_string(Overlay::BarSet + 1) + " of " + std::to_string(Overlay::BarSetCount);
+                    Chat::Post(CachedHost, "ControllerSupport", line.c_str());
                 } else if (picked >= 0) {
                     Open(root, picked);
                     BarsHiddenUntil = GetTickCount() + 500;
@@ -615,10 +702,12 @@ namespace ControllerSupport::Radial {
         Confirm = -1;
         Close(GameRing);
         Close(ClientRing);
+        Close(ModRing);
     }
 
     void Destroy() {
         Destroy(GameRing);
         Destroy(ClientRing);
+        Destroy(ModRing);
     }
 }

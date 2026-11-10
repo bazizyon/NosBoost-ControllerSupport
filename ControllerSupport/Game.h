@@ -25,6 +25,7 @@ namespace ControllerSupport {
     inline bool GameCallsAllowed = true;
 
     inline const ModHost* CachedHost = nullptr;
+    inline uint32_t CachedHostSize = 0;
     inline TSceneManager* sceneManager = nullptr;
 
     inline uintptr_t moveFunction;

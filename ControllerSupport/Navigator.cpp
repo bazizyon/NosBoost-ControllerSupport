@@ -142,7 +142,17 @@ namespace ControllerSupport::Navigator {
         return focus == Window || appeared ? focus : nullptr;
     }
 
+    bool EditPiece(const TLBSWidget* widget) {
+        if (!Overlay::EditMode || !widget) return false;
+        if (widget == Overlay::PaletteContainer) return true;
+        for (const Overlay::Panel& panel : Overlay::Panels) {
+            if (panel.container == widget) return true;
+        }
+        return false;
+    }
+
     bool Ours(const TLBSWidget* widget) {
+        if (EditPiece(widget)) return false;
         for (const Overlay::Panel& panel : Overlay::Panels) {
             if (panel.container == widget) return true;
         }
@@ -196,6 +206,7 @@ namespace ControllerSupport::Navigator {
         if (IsA(window, "TNTPartySummaryInfoWidget") || IsA(window, "TNTPartySummaryTitleBarWidget")) return 2;
         if (IsA(window, "TNTMiniMapWidget") || IsA(window, "TNTServerInoWidget") || IsA(window, "TNTQuestSimpleViewer")) return 3;
         if (IsA(window, "TNTTrayWidget")) return 4;
+        if (EditPiece(window)) return 5;
         return 0;
     }
 
@@ -884,6 +895,7 @@ namespace ControllerSupport::Navigator {
             PostMouse(WM_LBUTTONDOWN, MK_LBUTTON, PressRect);
         }
         if (released & XINPUT_GAMEPAD_A) {
+            if (PressPending && Overlay::EditMode && !Pointing && Overlay::PickIcon(Selected)) PressPending = false;
             if (PressPending) {
                 const POINT at = Centre(PressRect), last = Centre(LastClickRect);
                 const bool twice = LastClickTick && tick - LastClickTick <= GetDoubleClickTime()
@@ -902,7 +914,10 @@ namespace ControllerSupport::Navigator {
                 if (!Pointing) RestoreCursor();
             }
         }
-        if (aim && (pressed & XINPUT_GAMEPAD_X)) {
+        int slotLayer = 0, slotCell = 0;
+        if ((pressed & XINPUT_GAMEPAD_X) && Overlay::EditMode && !Pointing && Overlay::FindSlot(Selected, slotLayer, slotCell)) {
+            Overlay::ClearSlot(slotLayer, slotCell);
+        } else if (aim && (pressed & XINPUT_GAMEPAD_X)) {
             PostMouse(WM_MOUSEMOVE, 0, *aim);
             PostMouse(WM_RBUTTONDOWN, MK_RBUTTON, *aim);
             PostMouse(WM_RBUTTONUP, 0, *aim);

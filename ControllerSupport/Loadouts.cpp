@@ -15,8 +15,21 @@ namespace ControllerSupport::Overlay {
         return folder.substr(0, folder.find_last_of("\\/") + 1) + "mods\\ControllerSupport.ini";
     }
 
-    std::string Section() {
+    std::string LoadoutKey() {
         return CharacterName + "." + std::to_string(LoadoutSkill);
+    }
+
+    std::string Section() {
+        return BarSet ? LoadoutKey() + "#" + std::to_string(BarSet + 1) : LoadoutKey();
+    }
+
+    void SwitchBarSet(const int set) {
+        if (set == BarSet || set < 0 || set >= BarSetCount || CharacterName.empty()) return;
+        BarSet = set;
+        WritePrivateProfileStringA("Layouts", LoadoutKey().c_str(), std::to_string(set).c_str(), IniPath().c_str());
+        char probe[8]{};
+        if (GetPrivateProfileSectionA(Section().c_str(), probe, sizeof(probe), IniPath().c_str()) == 0) SaveBindings();
+        else RequestLoad();
     }
 
     void SaveBindings() {
@@ -172,6 +185,7 @@ namespace ControllerSupport::Overlay {
             CharacterName = name;
             LoadoutSkill = specialist;
             Morph = morph;
+            BarSet = std::clamp(static_cast<int>(GetPrivateProfileIntA("Layouts", LoadoutKey().c_str(), 0, IniPath().c_str())), 0, BarSetCount - 1);
             RequestLoad();
         }
     }

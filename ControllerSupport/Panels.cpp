@@ -1,4 +1,4 @@
-#include "Game.h"
+﻿#include "Game.h"
 #include "Camera.h"
 #include "Input.h"
 #include "Targeting.h"
@@ -284,6 +284,7 @@ namespace ControllerSupport::Overlay {
             SlotRefs[layer][i] = {layer, i};
             if (TEWGraphicButtonWidget* button = AddSquareButton(group, In, In, &OnSlotClick, &SlotRefs[layer][i])) {
                 button->rect = {In, In, static_cast<int16_t>(In + size), static_cast<int16_t>(In + size)};
+                slot.button = button;
             }
             slot.actionIcon = AddPicture(group, PetFollowSprite, In, In, false);
             if (slot.actionIcon) slot.actionIcon->isVisible = false;
@@ -301,7 +302,7 @@ namespace ControllerSupport::Overlay {
             slot.caption = AddLabel(group, In - 8, In + size - 22, size + 16, 3, L"");
             if (slot.caption) slot.caption->isVisible = false;
             ApplyBinding(slot, bindings[i]);
-            if (!grid) AddImage(group, CellGlyphs[i], 0, 0);
+            if (!grid) slot.glyph = AddImage(group, CellGlyphs[i], 0, 0);
             if (firstRow) {
                 AddImage(container, CellGlyphs[i], static_cast<int16_t>(x - left + (size - CellGlyphs[i].width) / 2),
                          static_cast<int16_t>(gridTop - top - GridHeader + (GridHeader - CellGlyphs[i].height) / 2));
@@ -324,14 +325,96 @@ namespace ControllerSupport::Overlay {
             }
         } else if (title[1].id) {
             constexpr int16_t Half = 40;
-            AddImage(container, title[0], static_cast<int16_t>(centreX - title[0].width / 2 - left),
-                     static_cast<int16_t>(centreY - Half - title[0].height / 2 - top));
-            AddImage(container, title[1], static_cast<int16_t>(centreX - title[1].width / 2 - left),
-                     static_cast<int16_t>(centreY + Half - title[1].height / 2 - top));
-            AddLabel(container, static_cast<int16_t>(centreX - 20 - left), static_cast<int16_t>(centreY - 8 - top), 40, 3, L"+");
+            panel.titles[0] = AddImage(container, title[0], static_cast<int16_t>(centreX - title[0].width / 2 - left),
+                                       static_cast<int16_t>(centreY - Half - title[0].height / 2 - top));
+            panel.titles[1] = AddImage(container, title[1], static_cast<int16_t>(centreX - title[1].width / 2 - left),
+                                       static_cast<int16_t>(centreY + Half - title[1].height / 2 - top));
+            panel.titles[2] = AddLabel(container, static_cast<int16_t>(centreX - 20 - left), static_cast<int16_t>(centreY - 8 - top), 40, 3, L"+");
         } else if (title[0].id) {
-            AddImage(container, title[0], static_cast<int16_t>(centreX - title[0].width / 2 - left),
-                     static_cast<int16_t>(centreY - title[0].height / 2 - top));
+            panel.titles[0] = AddImage(container, title[0], static_cast<int16_t>(centreX - title[0].width / 2 - left),
+                                       static_cast<int16_t>(centreY - title[0].height / 2 - top));
+        }
+        if (AppliedPeekMode && !grid && !EditMode) {
+            for (int k = 0; k < 2; k++) {
+                if (GridGlyphs[layer][k].id) panel.peekTitles[k] = AddImage(container, GridGlyphs[layer][k], 0, 0);
+            }
+            if (!panel.peekTitles[0]) panel.peekTitles[0] = AddLabel(container, 0, 0, 40, 3, L"Base");
+            for (TLBSWidget* badge : panel.peekTitles) {
+                if (badge) badge->isVisible = false;
+            }
+        }
+        panel.place = Full;
+    }
+
+    void LayOut(Panel& panel, const TLBSWidget* root, const int place) {
+        if (!panel.container || panel.place == place) return;
+        panel.place = place;
+        const bool peek = place != Full;
+        const int16_t centreX = static_cast<int16_t>((root->rect.right - root->rect.left) / 2);
+        const int16_t centreY = static_cast<int16_t>(root->rect.bottom - root->rect.top - BottomMargin);
+        const int16_t diamond = 2 * PeekStep + PeekSlot;
+        const int16_t peekX = static_cast<int16_t>(centreX + (place == PeekLeft ? -CrossGap / 2 : CrossGap / 2));
+        const int16_t peekY = static_cast<int16_t>(centreY - Step - SlotSize / 2 + GlyphOffset - PeekGap - diamond / 2);
+        const int16_t left = peek ? static_cast<int16_t>(peekX - diamond - PeekSep / 2 - 4)
+                                  : static_cast<int16_t>(centreX - CrossGap / 2 - Step - SlotSize / 2 + GlyphOffset - PanelSpill);
+        const int16_t top = peek ? static_cast<int16_t>(peekY - diamond / 2 - 4)
+                                 : static_cast<int16_t>(centreY - Step - SlotSize / 2 + GlyphOffset - PanelSpill);
+        const int16_t right = peek ? static_cast<int16_t>(peekX + diamond + PeekSep / 2 + 4)
+                                   : static_cast<int16_t>(centreX + CrossGap / 2 + Step + SlotSize / 2 + PanelSpill);
+        const int16_t bottom = peek ? static_cast<int16_t>(peekY + diamond / 2 + 4)
+                                    : static_cast<int16_t>(centreY + Step + SlotSize / 2 + PanelSpill);
+        panel.container->rect = {left, top, right, bottom};
+        for (int i = 0; i < 8; i++) {
+            SlotView& slot = panel.slots[i];
+            const int16_t size = peek ? PeekSlot : SlotSize;
+            const int16_t in = peek ? 0 : static_cast<int16_t>(-GlyphOffset);
+            int16_t x, y;
+            if (peek) {
+                const int16_t side = i < 4 ? -CrossGap / 2 : CrossGap / 2;
+                const int16_t crossX = static_cast<int16_t>(peekX + (i < 4 ? -1 : 1) * (diamond + PeekSep) / 2);
+                x = static_cast<int16_t>(crossX + (Cells[i].dx - side) / Step * PeekStep - PeekSlot / 2);
+                y = static_cast<int16_t>(peekY + Cells[i].dy / Step * PeekStep - PeekSlot / 2);
+            } else {
+                x = static_cast<int16_t>(centreX + Cells[i].dx - SlotSize / 2);
+                y = static_cast<int16_t>(centreY + Cells[i].dy - SlotSize / 2);
+            }
+            slot.peek = peek;
+            slot.size = size;
+            slot.inset = in;
+            slot.rect = {x, y, static_cast<int16_t>(x + size), static_cast<int16_t>(y + size)};
+            slot.glowBase = {static_cast<int16_t>(x - left), static_cast<int16_t>(y - top), static_cast<int16_t>(x + size - left),
+                             static_cast<int16_t>(y + size - top)};
+            slot.glowShown = slot.rippleShown = -1;
+            if (slot.group) {
+                const auto gx = static_cast<int16_t>(x - in - left), gy = static_cast<int16_t>(y - in - top);
+                slot.group->rect = {gx, gy, static_cast<int16_t>(gx + size + in), static_cast<int16_t>(gy + size + in)};
+            }
+            if (slot.button) slot.button->rect = {in, in, static_cast<int16_t>(in + size), static_cast<int16_t>(in + size)};
+            const int16_t inset = peek ? 1 : 4;
+            if (slot.icon) {
+                slot.icon->rect = {static_cast<int16_t>(in + inset), static_cast<int16_t>(in + inset),
+                                   static_cast<int16_t>(in + size - inset), static_cast<int16_t>(in + size - inset)};
+            }
+            if (slot.actionIcon) {
+                const Binding& binding = Bindings[&panel - Panels][i];
+                const ActionLook& look = Actions[binding.set ? binding.action : NoAction];
+                if (peek) slot.actionIcon->rect = {2, 2, static_cast<int16_t>(size - 2), static_cast<int16_t>(size - 2)};
+                else if (look.sprite) PlacePicture(slot.actionIcon, *look.sprite, in, in, look.caption[0], size);
+            }
+            SetShown(slot.glyph, !peek);
+        }
+        for (TLBSWidget* title : panel.titles) SetShown(title, !peek);
+        const int titles = (panel.peekTitles[0] ? 1 : 0) + (panel.peekTitles[1] ? 1 : 0);
+        for (int k = 0; k < 2; k++) {
+            TLBSWidget* badge = panel.peekTitles[k];
+            if (!badge) continue;
+            const int16_t w = static_cast<int16_t>(badge->rect.right - badge->rect.left);
+            const int16_t h = static_cast<int16_t>(badge->rect.bottom - badge->rect.top);
+            const int16_t shift = titles == 2 ? static_cast<int16_t>(k ? h / 2 + 1 : -h / 2 - 1) : 0;
+            const auto tx = static_cast<int16_t>(peekX - left - w / 2);
+            const auto ty = static_cast<int16_t>(peekY - top - (h > 20 ? h / 2 : 8) + shift);
+            badge->rect = {tx, ty, static_cast<int16_t>(tx + w), static_cast<int16_t>(ty + h)};
+            SetShown(badge, peek);
         }
     }
 
@@ -348,8 +431,8 @@ namespace ControllerSupport::Overlay {
         const bool pictured = action && look.sprite;
         SetShown(slot.icon, skill || motion);
         SetShown(slot.actionIcon, pictured);
-        SetShown(slot.caption, action && look.caption[0]);
-        for (TEWLabel* line : slot.text) SetShown(line, action && !pictured && !motion);
+        SetShown(slot.caption, action && look.caption[0] && !slot.peek);
+        for (TEWLabel* line : slot.text) SetShown(line, action && !pictured && !motion && !slot.peek);
     }
 
     void Show(Panel& panel, const bool shown, const Binding (&bindings)[8]) {

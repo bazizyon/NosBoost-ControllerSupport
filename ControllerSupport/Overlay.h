@@ -19,6 +19,8 @@ namespace ControllerSupport::Overlay {
     constexpr Sprite PetFollowSprite{1593835569, 512, {368, 24, 27, 25}, 27, 25};
     constexpr Sprite PetStaySprite{1593835569, 512, {394, 24, 25, 25}, 25, 25};
     constexpr Sprite ChatSprite{1593835576, 512, {426, 0, 23, 20}, 30, 26};
+    constexpr Sprite MenuSprite{1593835568, 512, {210, 0, 30, 30}, 32, 32};
+    constexpr Sprite QuestSprite{1593835568, 512, {120, 0, 30, 30}, 32, 32};
     constexpr int16_t RestMotion = 1;
     constexpr int16_t PickUpMotion = 2;
     constexpr int16_t SlotSize = 56;
@@ -93,15 +95,50 @@ namespace ControllerSupport::Overlay {
         {L"Linker 3", nullptr, 0, L""},
         {L"Linker 4", nullptr, 0, L""},
         {L"Linker 5", nullptr, 0, L""},
-        {L"Talk to\nNPC or\nTS stone", nullptr, 0, L""},
-        {L"Open\nmods\nmenu", nullptr, 0, L""},
-        {L"Chat\ncommand\n1", nullptr, 0, L""},
-        {L"Chat\ncommand\n2", nullptr, 0, L""},
+        {L"Talk", &QuestSprite, 0, L""},
+        {L"Mods", &MenuSprite, 0, L""},
+        {L"Command 1", &ChatSprite, 0, L"1"},
+        {L"Command 2", &ChatSprite, 0, L"2"},
         {L"F1", nullptr, 0, L""},
         {L"F2", nullptr, 0, L""},
         {L"F3", nullptr, 0, L""},
         {L"F4", nullptr, 0, L""},
     };
+
+    constexpr const wchar_t* ActionHelp[ActionCount][3] = {
+        {},
+        {L"Attack", L"Attacks the target, like Space.", nullptr},
+        {L"Clear target", L"Lets go of the target.", nullptr},
+        {L"Next target", L"Targets the next monster around you.", nullptr},
+        {L"Previous target", L"Targets the previous monster around you.", nullptr},
+        {L"Boss target", L"Targets the nearest marked monster, like a raid boss.", nullptr},
+        {L"Pick up", L"Picks up items around you, like X.", nullptr},
+        {L"Sit", L"Sits down or stands up, like C.", nullptr},
+        {L"Specialist", L"Puts your specialist card on or off, like G.", nullptr},
+        {L"Partner specialist", L"Puts your partner's specialist on or off, like H.", nullptr},
+        {L"Pets follow", L"Your pets and partner follow you again, like D.", nullptr},
+        {L"Pets stay", L"Your pets and partner stay where they are, like S.", nullptr},
+        {L"Chat", L"Opens the chat to write, like Enter.", nullptr},
+        {L"Pet skill 1", L"Uses your pet's first skill.", nullptr},
+        {L"Pet skill 2", L"Uses your pet's second skill.", nullptr},
+        {L"Pet skill 3", L"Uses your pet's third skill.", nullptr},
+        {L"Partner skill 1", L"Uses your partner's first skill.", nullptr},
+        {L"Partner skill 2", L"Uses your partner's second skill.", nullptr},
+        {L"Partner skill 3", L"Uses your partner's third skill.", nullptr},
+        {L"Linker 1", nullptr, nullptr}, {L"Linker 2", nullptr, nullptr}, {L"Linker 3", nullptr, nullptr},
+        {L"Linker 4", nullptr, nullptr}, {L"Linker 5", nullptr, nullptr},
+        {L"Talk to NPC", L"Talks to the nearest NPC or time-space stone", L"in reach, without walking there."},
+        {L"Mods menu", L"Opens the NosBoost mods menu, like F9.", nullptr},
+        {L"Chat command 1", L"Says the text set in the Gamepad window,", L"Chat tab, Chat command 1."},
+        {L"Chat command 2", L"Says the text set in the Gamepad window,", L"Chat tab, Chat command 2."},
+        {L"F1", L"Presses F1.", nullptr},
+        {L"F2", L"Presses F2.", nullptr},
+        {L"F3", L"Presses F3.", nullptr},
+        {L"F4", L"Presses F4.", nullptr},
+    };
+    inline bool OtherHintShown = false;
+    void UpdateEditHint(TLBSWidget* root, int32_t mouseX, int32_t mouseY);
+    void HideEditHint();
 
     // The linker slots only belong on the fixed LT+RB layer.
     constexpr bool InPalette(const int id) {
@@ -120,6 +157,9 @@ namespace ControllerSupport::Overlay {
         TNTTimeAniIcon* icon = nullptr;
         TNTTimeAniIcon* source = nullptr;
         TLBSWidget* group = nullptr;
+        TEWGraphicButtonWidget* button = nullptr;
+        TEWControlWidget* glyph = nullptr;
+        bool peek = false;
         int16_t inset = -GlyphOffset;
         int16_t size = SlotSize;
         TEWCustomPanelWidget* glow = nullptr;
@@ -142,7 +182,13 @@ namespace ControllerSupport::Overlay {
         TLBSWidget* container = nullptr;
         SlotView slots[8];
         bool shown = false;
+        TLBSWidget* titles[3]{};
+        TLBSWidget* peekTitles[2]{};
+        int place = 0;
     };
+
+    enum Place { Full, PeekLeft, PeekRight };
+    constexpr int16_t PeekSlot = 22, PeekStep = 24, PeekSep = 34, PeekGap = 10;
 
     constexpr uint32_t BindingFirst = 0x70;
     constexpr uint32_t BindingSize = 0xBC - 0x70;
@@ -167,6 +213,8 @@ namespace ControllerSupport::Overlay {
     inline bool EditMode = false;
     inline bool GridMode = false;
     inline bool AppliedGridMode = false;
+    inline bool PeekMode = false;
+    inline bool AppliedPeekMode = false;
     inline TEWCustomPanelWidget* GridFrame = nullptr;
     constexpr int GridRows[LayerCount] = {Base, LT, RT, LB, RB, LTRT, LBRB, LTRB, LBRT};
     constexpr int GridSplit = 5;
@@ -222,6 +270,7 @@ namespace ControllerSupport::Overlay {
     void ShowSlot(SlotView& slot, const Binding& binding);
     void Show(Panel& panel, const bool shown, const Binding (&bindings)[8]);
     void Destroy(Panel& panel);
+    void LayOut(Panel& panel, const TLBSWidget* root, int place);
     TLBSWidget* SkillWindow(const TLBSWidget* root);
     TNTTimeAniIcon* SkillWindowIcon(const TLBSWidget* root, const uintptr_t record);
     void InitCooldownFields(TNTTimeAniIcon* icon, const TLBSWidget* root);
@@ -245,6 +294,10 @@ namespace ControllerSupport::Overlay {
     void StopCooldown(TNTTimeAniIcon* icon);
     void ShowEntryCooldown(SlotView& slot, const uint32_t now);
     void SyncCooldowns(const TLBSWidget* root);
+
+    constexpr int BarSetCount = 4;
+    inline int BarSet = 0;
+    void SwitchBarSet(int set);
 
     inline std::string CharacterName;
     inline int Morph = -1;
@@ -316,6 +369,16 @@ namespace ControllerSupport::Overlay {
     void BuildPalette(TLBSWidget* root, const int16_t panelsRight);
 
     inline TLBSWidget* EditBoard = nullptr;
+    inline TEWLabel* PaletteTitle = nullptr;
+    inline std::wstring PaletteTitleShown;
+
+    inline bool IconPicked = false;
+    inline uint8_t PickFields[BindingSize]{};
+    void PlaceIcon(int layer, int cell, const uint8_t (&fields)[BindingSize]);
+    bool FindSlot(const TLBSWidget* widget, int& layer, int& cell);
+    void ClearSlot(int layer, int cell);
+    bool PickIcon(const TLBSWidget* widget);
+    void UpdatePaletteTitle();
 
     void BuildEditBoard(TLBSWidget* root);
     void DestroyPalette();

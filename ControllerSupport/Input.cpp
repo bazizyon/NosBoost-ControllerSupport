@@ -79,8 +79,8 @@ namespace ControllerSupport {
         const auto pastDeadzone = [](const SHORT x, const SHORT y, const float deadzone) {
             return std::sqrt(static_cast<float>(x) * x + static_cast<float>(y) * y) > deadzone;
         };
-        if (pad.wButtons || pad.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD
-            || pad.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD
+        if (pad.wButtons || pad.bLeftTrigger > TriggerThreshold
+            || pad.bRightTrigger > TriggerThreshold
             || pastDeadzone(pad.sThumbLX, pad.sThumbLY, LeftStickDeadzone)
             || pastDeadzone(pad.sThumbRX, pad.sThumbRY, RightStickDeadzone)) {
             LastPadInputTick = GetTickCount();

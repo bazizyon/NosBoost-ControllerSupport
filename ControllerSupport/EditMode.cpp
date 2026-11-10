@@ -4,6 +4,7 @@
 #include "Targeting.h"
 #include "Safety.h"
 #include "Overlay.h"
+#include "GameHint.h"
 
 namespace ControllerSupport::Overlay {
     bool Contains(const Rect& rect, const int32_t x, const int32_t y) {
@@ -20,23 +21,111 @@ namespace ControllerSupport::Overlay {
                 std::memcpy(DragFields, source + BindingFirst, 0xA8 - BindingFirst);
             }
         } else if (WasDragging) {
-            const uint8_t kind = DragFields[0xB4 - BindingFirst];
-            for (int layer = 0; layer < LayerCount && (kind == SkillKind || kind == ItemKind); layer++) {
+            for (int layer = 0; layer < LayerCount; layer++) {
                 for (int i = 0; i < 8; i++) {
-                    if (Fixed(layer) || !Contains(Panels[layer].slots[i].rect, mouseX, mouseY)) continue;
-                    Binding& binding = Bindings[layer][i];
-                    binding = {};
-                    binding.set = true;
-                    std::memcpy(binding.fields, DragFields, BindingSize);
-                    binding.kind = kind;
-                    binding.tab = *reinterpret_cast<int16_t*>(DragFields + (0xB6 - BindingFirst));
-                    binding.index = *reinterpret_cast<int16_t*>(DragFields + (0xB8 - BindingFirst));
-                    ApplyBinding(Panels[layer].slots[i], binding);
-                    SaveBindings();
+                    if (Contains(Panels[layer].slots[i].rect, mouseX, mouseY)) PlaceIcon(layer, i, DragFields);
                 }
             }
         }
         WasDragging = dragging;
+    }
+
+    void PlaceIcon(const int layer, const int cell, const uint8_t (&fields)[BindingSize]) {
+        const uint8_t kind = fields[0xB4 - BindingFirst];
+        if (Fixed(layer) || (kind != SkillKind && kind != ItemKind)) return;
+        Binding& binding = Bindings[layer][cell];
+        binding = {};
+        binding.set = true;
+        std::memcpy(binding.fields, fields, BindingSize);
+        binding.kind = kind;
+        binding.tab = *reinterpret_cast<const int16_t*>(fields + (0xB6 - BindingFirst));
+        binding.index = *reinterpret_cast<const int16_t*>(fields + (0xB8 - BindingFirst));
+        ApplyBinding(Panels[layer].slots[cell], binding);
+        SaveBindings();
+    }
+
+    bool FindSlot(const TLBSWidget* widget, int& layer, int& cell) {
+        for (layer = 0; widget && layer < LayerCount; layer++) {
+            for (cell = 0; cell < 8; cell++) {
+                const SlotView& slot = Panels[layer].slots[cell];
+                if (widget == slot.button || widget == slot.icon) return true;
+            }
+        }
+        return false;
+    }
+
+    void ClearSlot(const int layer, const int cell) {
+        if (Fixed(layer)) return;
+        Bindings[layer][cell] = {};
+        Panels[layer].slots[cell].source = nullptr;
+        Panels[layer].slots[cell].cooling = false;
+        ApplyBinding(Panels[layer].slots[cell], Bindings[layer][cell]);
+        SaveBindings();
+    }
+
+    bool PickIcon(const TLBSWidget* widget) {
+        int layer, cell;
+        if (!widget || !IsClass(widget, "TNTTimeAniIcon") || FindSlot(widget, layer, cell)) return false;
+        const auto* bytes = reinterpret_cast<const uint8_t*>(widget);
+        const uint8_t kind = bytes[0xB4];
+        if ((kind != SkillKind && kind != ItemKind) || !*reinterpret_cast<const uintptr_t*>(bytes + 0xB0)) return false;
+        std::memcpy(PickFields, bytes + BindingFirst, BindingSize);
+        IconPicked = true;
+        SelectedAction = NoAction;
+        HighlightSelection();
+        UpdatePaletteTitle();
+        return true;
+    }
+
+    bool EditHintShown = false;
+
+    bool HoveredButton(const TEWGraphicButtonWidget* button) {
+        if (!button || !button->hovered) return false;
+        for (const TLBSWidget* at = button; at; at = at->parent) {
+            if (!at->isVisible) return false;
+        }
+        return true;
+    }
+
+    void HideEditHint() {
+        if (EditHintShown) GameHint::Hide();
+        EditHintShown = false;
+    }
+
+    void UpdateEditHint(TLBSWidget* root, const int32_t mouseX, const int32_t mouseY) {
+        if (!EditMode) {
+            HideEditHint();
+            return;
+        }
+        int action = NoAction;
+        for (int id = 1; id < ActionCount && !action; id++) {
+            if (HoveredButton(PaletteTiles[id])) action = id;
+        }
+        for (int layer = 0; layer < LayerCount && !action; layer++) {
+            for (int cell = 0; cell < 8 && !action; cell++) {
+                const Binding& binding = Bindings[layer][cell];
+                if (binding.set && binding.action && HoveredButton(Panels[layer].slots[cell].button)) action = binding.action;
+            }
+        }
+        if (!EditMode || !action || OtherHintShown) {
+            HideEditHint();
+            return;
+        }
+        std::vector<std::wstring> lines;
+        for (const wchar_t* line : ActionHelp[action]) {
+            if (line) lines.emplace_back(line);
+        }
+        if (lines.empty() || !GameHint::Create(CachedHost, root)) return;
+        GameHint::Show(lines, mouseX, mouseY);
+        GameHint::KeepOnTop();
+        EditHintShown = true;
+    }
+
+    void UpdatePaletteTitle() {
+        const std::wstring text = IconPicked ? L"Picked: A on a slot" : SelectedAction ? L"A on a slot to place" : L"Actions";
+        if (!PaletteTitle || text == PaletteTitleShown) return;
+        PaletteTitleShown = text;
+        PaletteTitle->SetText(text.c_str());
     }
 
     void HighlightSelection() {
@@ -51,13 +140,21 @@ namespace ControllerSupport::Overlay {
     void __cdecl OnPaletteClick(void* argument) {
         const uint8_t id = *static_cast<uint8_t*>(argument);
         SelectedAction = SelectedAction == id ? NoAction : id;
+        IconPicked = false;
         HighlightSelection();
+        UpdatePaletteTitle();
     }
 
     void __cdecl OnSlotClick(void* argument) {
-        if (!EditMode || !SelectedAction) return;
+        if (!EditMode) return;
         const auto* ref = static_cast<SlotRef*>(argument);
-        PlaceAction(ref->layer, ref->cell, SelectedAction);
+        if (IconPicked) {
+            PlaceIcon(ref->layer, ref->cell, PickFields);
+            IconPicked = false;
+        } else if (SelectedAction) {
+            PlaceAction(ref->layer, ref->cell, SelectedAction);
+        }
+        UpdatePaletteTitle();
     }
 
     void BuildPalette(TLBSWidget* root, const int16_t panelsRight) {
@@ -77,7 +174,8 @@ namespace ControllerSupport::Overlay {
         container->rect = {left, top, static_cast<int16_t>(left + width), static_cast<int16_t>(top + height)};
         Attach(root, container);
         PaletteContainer = container;
-        AddLabel(container, 0, grid ? 6 : 0, width, 3, L"Actions");
+        PaletteTitle = AddLabel(container, -40, grid ? 6 : 0, static_cast<int16_t>(width + 80), 3, L"Actions");
+        PaletteTitleShown = L"Actions";
         int placed = 0;
         for (int id = 1; id < ActionCount; id++) {
             if (!InPalette(id)) continue;
@@ -161,10 +259,16 @@ namespace ControllerSupport::Overlay {
         board->color = Color(220, 255, 255, 255);
         Attach(root, board);
         EditBoard = board;
-        for (Panel& panel : Panels) {
-            if (panel.container) panel.container->BubbleUp();
-        }
-        if (PaletteContainer) PaletteContainer->BubbleUp();
+        TLBSWidgetList* children = root->childrenList;
+        const int32_t navi = children->index_of(FindNaviWidget(root));
+        auto wanted = static_cast<uint32_t>(navi < 0 ? 0 : navi + 1);
+        const auto lower = [&](TLBSWidget* widget) {
+            if (!widget || children->index_of(widget) < 0) return;
+            children->move_to_index(widget, wanted++);
+        };
+        lower(board);
+        for (Panel& panel : Panels) lower(panel.container);
+        lower(PaletteContainer);
     }
 
     void DestroyPalette() {
@@ -175,7 +279,10 @@ namespace ControllerSupport::Overlay {
         for (auto& tile : PaletteTiles) tile = nullptr;
         for (auto& icon : PaletteMotions) icon = nullptr;
         for (auto& text : PaletteTexts) text = nullptr;
+        PaletteTitle = nullptr;
+        PaletteTitleShown.clear();
         SelectedAction = NoAction;
+        IconPicked = false;
     }
 
     void PlaceAction(const int layer, const int cell, const uint8_t action) {
@@ -234,12 +341,7 @@ namespace ControllerSupport::Overlay {
         if (down && !RightWasDown) {
             for (int layer = 0; layer < LayerCount; layer++) {
                 for (int cell = 0; cell < 8; cell++) {
-                    if (Fixed(layer) || !Contains(Panels[layer].slots[cell].rect, mouseX, mouseY)) continue;
-                    Bindings[layer][cell] = {};
-                    Panels[layer].slots[cell].source = nullptr;
-                    Panels[layer].slots[cell].cooling = false;
-                    ApplyBinding(Panels[layer].slots[cell], Bindings[layer][cell]);
-                    SaveBindings();
+                    if (Contains(Panels[layer].slots[cell].rect, mouseX, mouseY)) ClearSlot(layer, cell);
                 }
             }
         }

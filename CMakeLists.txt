@@ -47,8 +47,13 @@ add_library(ControllerSupport SHARED
         ControllerSupport/Clients.cpp
         ControllerSupport/Keyboard.cpp
         ControllerSupport/PetStay.cpp
+        ControllerSupport/Settings.cpp
+        ControllerSupport/GameHint.cpp
+        ControllerSupport/GameCall.cpp
         ControllerSupport/resources.rc
         ${nosboost_modkit_SOURCE_DIR}/WidgetKit/WidgetKit.cpp
+        ${nosboost_modkit_SOURCE_DIR}/WidgetKit/Slider.cpp
+        ${nosboost_modkit_SOURCE_DIR}/WidgetKit/Dropdown.cpp
         ${imgui_SOURCE_DIR}/imgui.cpp
         ${imgui_SOURCE_DIR}/imgui_draw.cpp
         ${imgui_SOURCE_DIR}/imgui_tables.cpp

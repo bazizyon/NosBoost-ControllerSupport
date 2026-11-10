@@ -9,11 +9,10 @@
 #include "Clients.h"
 #include "Keyboard.h"
 #include "PetStay.h"
+#include "Settings.h"
 #include "imgui_internal.h"
 
 namespace ControllerSupport {
-    bool WindowVisible = false;
-
     constexpr ModClassRequirement Requirements[] = {
         {TLBSWidget::ClassName, TLBSWidget::Version, TLBSWidget::ExpectedSize},
         {TEWControlWidget::ClassName, TEWControlWidget::Version, TEWControlWidget::ExpectedSize},
@@ -246,13 +245,14 @@ extern "C" {
         return Requirements;
     }
 
-    __declspec(dllexport) void ModStartup(
+    __declspec(dllexport) void ModStart(
         ImGuiContext* Context, const ImGuiMemAllocFunc AllocFunc, const ImGuiMemFreeFunc FreeFunc,
-        void* AllocUserData, const ModHost* Host
+        void* AllocUserData, const ModHost* Host, const uint32_t HostSize
     ) {
         ImGui::SetCurrentContext(Context);
         ImGui::SetAllocatorFunctions(AllocFunc, FreeFunc, AllocUserData);
         CachedHost = Host;
+        CachedHostSize = HostSize;
         Initialize();
         FindRotateBy();
         FindPetsFollow();
@@ -271,6 +271,7 @@ extern "C" {
         Overlay::AutoTarget = GetPrivateProfileIntA("Settings", "AutoTarget", 1, Overlay::IniPath().c_str()) != 0;
         StandStill = GetPrivateProfileIntA("Settings", "StandStill", 0, Overlay::IniPath().c_str()) != 0;
         PetStay::Enabled = GetPrivateProfileIntA("Settings", "KeepStay", 1, Overlay::IniPath().c_str()) != 0;
+        Settings::Load();
     }
 
     __declspec(dllexport) void ModShutdown() {
@@ -293,6 +294,7 @@ extern "C" {
         Keyboard::Destroy();
         Clients::Withdraw();
         Overlay::DestroyHint();
+        Settings::Destroy();
     }
 
     __declspec(dllexport) void ModEarlyTick(const TLBSWidget* RootWidget, const TickContext tickContext) {
@@ -348,6 +350,7 @@ extern "C" {
         }
         wasFocused = focused;
         UpdateInputMode(RootWidget);
+        Settings::Tick(const_cast<TLBSWidget*>(RootWidget), tickContext);
         const TSceneManager* scene = GetSceneManager();
         const bool inGame = tickContext.isPlayerLoaded && scene && scene->mapPlayerObjPtr;
         if (inGame) {
@@ -380,7 +383,7 @@ extern "C" {
         }
         ImGuiViewWasDown = (PadState.Gamepad.wButtons & XINPUT_GAMEPAD_BACK) != 0;
         XINPUT_GAMEPAD pad = PadState.Gamepad;
-        if (PadIsActive && !Overlay::EditMode && Radial::Update(const_cast<TLBSWidget*>(RootWidget), pad, inGame)) {
+        if (PadIsActive && Radial::Update(const_cast<TLBSWidget*>(RootWidget), pad, inGame)) {
             PreviousButtons = PadState.Gamepad.wButtons;
             return;
         }
@@ -401,11 +404,11 @@ extern "C" {
             wasInGame = true;
             Navigator::Close(false);
         }
-        if (PadIsActive && !Overlay::EditMode && Navigator::Update(const_cast<TLBSWidget*>(RootWidget), pad)) {
+        if (PadIsActive && Navigator::Update(const_cast<TLBSWidget*>(RootWidget), pad)) {
             PreviousButtons = PadState.Gamepad.wButtons;
             return;
         }
-        if (!PadIsActive || Overlay::EditMode) Navigator::Close(false);
+        if (!PadIsActive) Navigator::Close(false);
         UpdateCamera(DeltaSeconds, RootWidget);
         UpdateButtons(RootWidget);
 
@@ -461,33 +464,11 @@ extern "C" {
         }
     }
 
-    __declspec(dllexport) void ModTick(const TLBSWidget* RootWidget, const TickContext tickContext) {
+    __declspec(dllexport) void ModTick(const TLBSWidget*, const TickContext) {
         UpdateImGuiFocus();
-        if (WindowVisible) {
-            ImGui::Begin("Gamepad");
-            ImGui::Checkbox("Edit gamepad bars (drag skills onto the slots)", &Overlay::EditMode);
-            if (ImGui::Checkbox("Auto-target on skills", &Overlay::AutoTarget)) {
-                WritePrivateProfileStringA("Settings", "AutoTarget", Overlay::AutoTarget ? "1" : "0", Overlay::IniPath().c_str());
-            }
-            if (ImGui::Checkbox("Stand still after skills", &StandStill)) {
-                WritePrivateProfileStringA("Settings", "StandStill", StandStill ? "1" : "0", Overlay::IniPath().c_str());
-            }
-            if (ImGui::Checkbox("Keep pets staying after they die", &PetStay::Enabled)) {
-                WritePrivateProfileStringA("Settings", "KeepStay", PetStay::Enabled ? "1" : "0", Overlay::IniPath().c_str());
-                if (!PetStay::Enabled) PetStay::Disarm();
-            }
-            if (ImGui::Checkbox("Show all bars at once", &Overlay::GridMode)) {
-                WritePrivateProfileStringA("Settings", "Grid", Overlay::GridMode ? "1" : "0", Overlay::IniPath().c_str());
-            }
-            LoadCommands();
-            for (int i = 0; i < 2; i++) {
-                if (ImGui::InputText(i ? "Chat command 2" : "Chat command 1", Commands[i], sizeof(Commands[i]))) SaveCommand(i);
-            }
-            ImGui::End();
-        }
     }
 
     __declspec(dllexport) void ModToggleMainWindow() {
-        WindowVisible = !WindowVisible;
+        Settings::Toggle();
     }
 }

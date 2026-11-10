@@ -2,8 +2,19 @@
 #include "Game.h"
 
 namespace ControllerSupport {
-    constexpr float LeftStickDeadzone = 7849.0f;
-    constexpr float RightStickDeadzone = 8689.0f;
+    constexpr int DefaultLeftDeadzone = 24;
+    constexpr int DefaultRightDeadzone = 27;
+    constexpr int DefaultTriggerThreshold = 12;
+
+    inline float LeftStickDeadzone = 7849.0f;
+    inline float RightStickDeadzone = 8689.0f;
+    inline BYTE TriggerThreshold = XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
+
+    inline void SetDeadzones(const int LeftPercent, const int RightPercent, const int TriggerPercent) {
+        LeftStickDeadzone = 32767.0f * LeftPercent / 100.0f;
+        RightStickDeadzone = 32767.0f * RightPercent / 100.0f;
+        TriggerThreshold = static_cast<BYTE>(255 * TriggerPercent / 100);
+    }
 
     inline float HorizontalCameraSpeed = 2.5f;
     inline float VerticalCameraSpeed = 0.8f;

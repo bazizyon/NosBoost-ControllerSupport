@@ -8,8 +8,8 @@
 
 namespace ControllerSupport::Overlay {
     int ActiveLayer(const XINPUT_GAMEPAD& pad) {
-        const bool lt = pad.bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
-        const bool rt = pad.bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
+        const bool lt = pad.bLeftTrigger > TriggerThreshold;
+        const bool rt = pad.bRightTrigger > TriggerThreshold;
         if (lt && rt) return LTRT;
         const bool lb = (pad.wButtons & XINPUT_GAMEPAD_LEFT_SHOULDER) != 0;
         const bool rb = (pad.wButtons & XINPUT_GAMEPAD_RIGHT_SHOULDER) != 0;
@@ -72,7 +72,36 @@ namespace ControllerSupport::Overlay {
         }
     }
 
+    struct NextLayers {
+        int left;
+        int right;
+    };
+
+    NextLayers NextFrom(const int layer) {
+        switch (layer) {
+            case Base: return {LT, RT};
+            case LT: return {LTRT, LTRB};
+            case RT: return {LTRT, LBRT};
+            case LB: return {LBRT, LBRB};
+            case RB: return {LTRB, LBRB};
+            default: return {-1, -1};
+        }
+    }
+
+    void ShowPeekBars(const TLBSWidget* root, const int active) {
+        const auto [left, right] = NextFrom(active);
+        for (int layer = 0; layer < LayerCount; layer++) {
+            const int place = active < 0 ? -1 : layer == active ? Full : layer == left ? PeekLeft : layer == right ? PeekRight : -1;
+            if (place >= 0) LayOut(Panels[layer], root, place);
+            Show(Panels[layer], place >= 0, Bindings[layer]);
+        }
+    }
+
     void ShowBars(TLBSWidget* root, const int active) {
+        if (AppliedPeekMode && !EditMode) {
+            ShowPeekBars(root, active);
+            return;
+        }
         const bool any = EditMode || active >= 0;
         for (int layer = 0; layer < LayerCount; layer++) {
             Show(Panels[layer], EditMode || (active >= 0 && (AppliedGridMode || layer == active)), Bindings[layer]);
@@ -105,9 +134,11 @@ namespace ControllerSupport::Overlay {
         if (!root || !root->childrenList) return;
         const auto width = static_cast<int16_t>(root->rect.right - root->rect.left);
         const auto height = static_cast<int16_t>(root->rect.bottom - root->rect.top);
-        if (root != AttachedRoot || EditMode != AppliedEditMode || GridLayout() != AppliedGridMode || width != BuiltWidth
-            || height != BuiltHeight) {
+        const bool peek = PeekMode && !GridLayout();
+        if (root != AttachedRoot || EditMode != AppliedEditMode || GridLayout() != AppliedGridMode || peek != AppliedPeekMode
+            || width != BuiltWidth || height != BuiltHeight) {
             AppliedGridMode = GridLayout();
+            AppliedPeekMode = peek;
             BuiltWidth = width;
             BuiltHeight = height;
             DestroyHint();
@@ -139,6 +170,7 @@ namespace ControllerSupport::Overlay {
             SyncCooldowns(root);
         }
         UpdateHint(root, padActive && !EditMode && !AppliedGridMode);
+        UpdateEditHint(root, mouseX, mouseY);
         if (EditMode) {
             WatchDrag(root, mouseX, mouseY);
             WatchPaletteDrag(root, mouseX, mouseY);
@@ -155,6 +187,7 @@ namespace ControllerSupport::Overlay {
     void HideAll(TLBSWidget* root) {
         if (!AttachedRoot) return;
         UpdateHint(root, false);
+        HideEditHint();
         for (Panel& panel : Panels) {
             if (!panel.shown || !panel.container) continue;
             panel.shown = false;
