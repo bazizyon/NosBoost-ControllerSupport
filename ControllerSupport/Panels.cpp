@@ -200,10 +200,9 @@ namespace ControllerSupport::Overlay {
         if (!slot.icon || !binding.set || binding.action) return;
         static_cast<TLBSWidget*>(slot.icon)->isInteractable = true;
         auto* bytes = reinterpret_cast<uint8_t*>(slot.icon);
-        // Never copy 0x78..0x97, it's mouse state from the drag and makes hovering start a drag.
-        std::memcpy(bytes + 0x70, binding.fields + (0x70 - BindingFirst), 0x78 - 0x70);
-        std::memcpy(bytes + 0x98, binding.fields + (0x98 - BindingFirst), 0xBC - 0x98);
-        *reinterpret_cast<TNTTimeAniIcon**>(bytes + 0x74) = slot.icon;
+        std::memcpy(bytes + BindingFirst, binding.fields, EventEnd - BindingFirst);
+        std::memcpy(bytes + HandlersFirst, binding.fields + (HandlersFirst - BindingFirst), RecordEnd - HandlersFirst);
+        slot.icon->unknownArgs = reinterpret_cast<uintptr_t>(slot.icon);
         slot.source = nullptr;
         slot.icon->resized = true;
         StopCooldown(slot.icon);

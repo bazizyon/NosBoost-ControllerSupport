@@ -190,8 +190,14 @@ namespace ControllerSupport::Overlay {
     enum Place { Full, PeekLeft, PeekRight };
     constexpr int16_t PeekSlot = 22, PeekStep = 24, PeekSep = 34, PeekGap = 10;
 
-    constexpr uint32_t BindingFirst = 0x70;
-    constexpr uint32_t BindingSize = 0xBC - 0x70;
+    constexpr uint32_t BindingFirst = offsetof(TNTIconWidget, unknownVoid);
+    constexpr uint32_t EventEnd = sizeof(TEWControlWidgetEvent);
+    constexpr uint32_t HandlersFirst = offsetof(TNTIconWidget, handlers);
+    constexpr uint32_t HandlersEnd = offsetof(TNTIconWidget, imageIf);
+    constexpr uint32_t RecordFirst = offsetof(TNTIconWidget, image);
+    constexpr uint32_t RecordEnd = offsetof(TNTIconWidget, recordExtra) + sizeof(uint16_t);
+    constexpr uint32_t BindingSize = RecordEnd - BindingFirst;
+    constexpr uint32_t KindAt = offsetof(TNTIconWidget, kind), TabAt = offsetof(TNTIconWidget, tab), SlotAt = offsetof(TNTIconWidget, slot);
     struct Binding {
         bool set = false;
         uint8_t action = NoAction;
@@ -414,6 +420,7 @@ namespace ControllerSupport::Overlay {
     TLBSWidget* InventoryWindow(const TLBSWidget* root);
     const uint8_t* InventoryIcon(const TLBSWidget* root);
     const uint8_t* InventoryItem(const TLBSWidget* root, int16_t tab, int16_t slot);
+    bool FindInventoryEntry(const TLBSWidget* root, uintptr_t entry, int16_t& tab, int16_t& slot);
     bool ResolveSkill(const TLBSWidget* root, Binding& binding, SlotView& slot);
     void ResolveSkills(const TLBSWidget* root);
     void ShowBarSkills(const TLBSWidget* root);

@@ -117,12 +117,11 @@ namespace ControllerSupport::Overlay {
         }
     }
 
-    // The skill's entry holds the cooldown: +0x20 length in 100 ms, +0x24 start tick.
     void ShowEntryCooldown(SlotView& slot, const uint32_t now) {
         TNTTimeAniIcon* icon = slot.icon;
-        const auto* entry = reinterpret_cast<const uint8_t*>(icon->image);
-        const uint32_t length = *reinterpret_cast<const uint32_t*>(entry + 0x20) * 100;
-        const uint32_t start = *reinterpret_cast<const uint32_t*>(entry + 0x24);
+        const auto* entry = reinterpret_cast<const NosSkillEntry*>(icon->image);
+        const uint32_t length = entry->cooldown * 100;
+        const uint32_t start = entry->cooldownStart;
         const bool running = start > 0 && now - start < length;
         if (running && (!slot.cooling || start != slot.cooldownStart)) {
             SetLength(icon, static_cast<int>(length));
@@ -195,21 +194,19 @@ namespace ControllerSupport::Overlay {
         }
     }
 
+    const TNTItemList* SkillList(const TLBSWidget* window, const int i) {
+        const TNTItemList* list = window ? reinterpret_cast<const TNTNewCharacterSkillInfoWidget*>(window)->lists[i] : nullptr;
+        return list && IsClass(reinterpret_cast<const TLBSWidget*>(list), "TNTItemList") ? list : nullptr;
+    }
+
     const uint8_t* SkillItem(const TLBSWidget* root, const int16_t tab, const int16_t index) {
         const TLBSWidget* window = SkillWindow(root);
         if (!window) return nullptr;
-        const auto* bytes = reinterpret_cast<const uint8_t*>(window);
-        for (uint32_t offset = 0x15C; offset <= 0x168; offset += 4) {
-            const auto* list = *reinterpret_cast<const uint8_t* const*>(bytes + offset);
-            if (!IsClass(reinterpret_cast<const TLBSWidget*>(list), "TNTItemList")) continue;
-            const auto* items = *reinterpret_cast<const uint8_t* const* const*>(list + 4);
-            const int32_t count = *reinterpret_cast<const int32_t*>(list + 8);
-            for (int32_t i = 0; items && i < count; i++) {
-                const uint8_t* item = items[i];
-                if (item && *reinterpret_cast<const uintptr_t*>(item) && *reinterpret_cast<const int16_t*>(item + 6) == tab
-                    && *reinterpret_cast<const int16_t*>(item + 8) == index) {
-                    return item;
-                }
+        for (int l = 0; l < 4; l++) {
+            const TNTItemList* list = SkillList(window, l);
+            for (uint32_t i = 0; list && list->list && i < list->count; i++) {
+                const NosSlotRecord* item = list->list[i];
+                if (item && item->entry && item->tab == tab && item->slot == index) return reinterpret_cast<const uint8_t*>(item);
             }
         }
         return nullptr;
@@ -225,10 +222,10 @@ namespace ControllerSupport::Overlay {
         if (!model || !item) return false;
         auto* bytes = reinterpret_cast<uint8_t*>(icon);
         const auto* source = reinterpret_cast<const uint8_t*>(model);
-        std::memcpy(bytes + 0x70, source + 0x70, 0x78 - 0x70);
-        std::memcpy(bytes + 0x98, source + 0x98, 0xB0 - 0x98);
-        std::memcpy(bytes + 0xB0, item, 0xBC - 0xB0);
-        *reinterpret_cast<TNTTimeAniIcon**>(bytes + 0x74) = icon;
+        std::memcpy(bytes + BindingFirst, source + BindingFirst, EventEnd - BindingFirst);
+        std::memcpy(bytes + HandlersFirst, source + HandlersFirst, RecordFirst - HandlersFirst);
+        std::memcpy(bytes + RecordFirst, item, RecordEnd - RecordFirst);
+        icon->unknownArgs = reinterpret_cast<uintptr_t>(icon);
         icon->resized = true;
         static_cast<TLBSWidget*>(icon)->isInteractable = false;
         StopCooldown(icon);
@@ -255,9 +252,9 @@ namespace ControllerSupport::Overlay {
         if (!record) return 0;
         auto* bytes = reinterpret_cast<uint8_t*>(icon);
         const auto* from = reinterpret_cast<const uint8_t*>(source);
-        std::memcpy(bytes + 0x70, from + 0x70, 0x78 - 0x70);
-        std::memcpy(bytes + 0x98, from + 0x98, 0xBC - 0x98);
-        *reinterpret_cast<TNTTimeAniIcon**>(bytes + 0x74) = icon;
+        std::memcpy(bytes + BindingFirst, from + BindingFirst, EventEnd - BindingFirst);
+        std::memcpy(bytes + HandlersFirst, from + HandlersFirst, RecordEnd - HandlersFirst);
+        icon->unknownArgs = reinterpret_cast<uintptr_t>(icon);
         icon->resized = true;
         static_cast<TLBSWidget*>(icon)->isInteractable = interactable;
         StopCooldown(icon);
@@ -266,8 +263,8 @@ namespace ControllerSupport::Overlay {
 
     // The game rebuilds skill entries when the list changes, so find them again by tab and id.
     int16_t ItemId(const uintptr_t record) {
-        const uintptr_t data = record ? *reinterpret_cast<const uintptr_t*>(record + 0x08) : 0;
-        return data ? static_cast<int16_t>(*reinterpret_cast<const int32_t*>(data)) : 0;
+        const auto* definition = record ? reinterpret_cast<const NosSkillEntry*>(record)->definition : nullptr;
+        return definition ? static_cast<int16_t>(definition->vnum) : 0;
     }
 
     TLBSWidget* InventoryWindow(const TLBSWidget* root) {
@@ -284,51 +281,64 @@ namespace ControllerSupport::Overlay {
         return nullptr;
     }
 
+    const TNTItemList* InventoryList(const TLBSWidget* window, const int i) {
+        const TNTItemList* list = window ? reinterpret_cast<const TNTCharacterInventoryInfoWidget*>(window)->lists[i] : nullptr;
+        return list && IsClass(reinterpret_cast<const TLBSWidget*>(list), "TNTItemList") ? list : nullptr;
+    }
+
     const uint8_t* InventoryItem(const TLBSWidget* root, const int16_t tab, const int16_t slot) {
         const TLBSWidget* window = InventoryWindow(root);
-        if (!window) return nullptr;
-        const auto* bytes = reinterpret_cast<const uint8_t*>(window);
-        for (uint32_t offset = 0x228; offset <= 0x230; offset += 4) {
-            const auto* list = *reinterpret_cast<const uint8_t* const*>(bytes + offset);
-            if (!IsClass(reinterpret_cast<const TLBSWidget*>(list), "TNTItemList")) continue;
-            const auto* items = *reinterpret_cast<const uint8_t* const* const*>(list + 4);
-            const int32_t count = *reinterpret_cast<const int32_t*>(list + 8);
-            for (int32_t i = 0; items && i < count; i++) {
-                const uint8_t* item = items[i];
-                if (item && *reinterpret_cast<const int16_t*>(item + 6) == tab && *reinterpret_cast<const int16_t*>(item + 8) == slot) {
-                    return ItemId(*reinterpret_cast<const uintptr_t*>(item)) ? item : nullptr;
+        for (int l = 0; window && l < 3; l++) {
+            const TNTItemList* list = InventoryList(window, l);
+            for (uint32_t i = 0; list && list->list && i < list->count; i++) {
+                const NosSlotRecord* item = list->list[i];
+                if (item && item->tab == tab && item->slot == slot) {
+                    return ItemId(reinterpret_cast<uintptr_t>(item->entry)) ? reinterpret_cast<const uint8_t*>(item) : nullptr;
                 }
             }
         }
         return nullptr;
     }
 
+    bool FindInventoryEntry(const TLBSWidget* root, const uintptr_t entry, int16_t& tab, int16_t& slot) {
+        const TLBSWidget* window = InventoryWindow(root);
+        for (int l = 0; window && entry && l < 3; l++) {
+            const TNTItemList* list = InventoryList(window, l);
+            for (uint32_t i = 0; list && list->list && i < list->count; i++) {
+                const NosSlotRecord* item = list->list[i];
+                if (!item || reinterpret_cast<uintptr_t>(item->entry) != entry) continue;
+                tab = item->tab;
+                slot = item->slot;
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Handlers come from the skill window or inventory, never from the game's hotbar.
     // While a recast stage is up it shares the base skill's hotbar slot record (+0x14), only when the base is on the game's bar.
     const uint8_t* ActiveStage(const TLBSWidget* root, const uint8_t* base) {
         const uintptr_t baseEntry = *reinterpret_cast<const uintptr_t*>(base);
-        const uintptr_t link = baseEntry ? *reinterpret_cast<const uintptr_t*>(baseEntry + 0x14) : 0;
+        const uintptr_t link = baseEntry ? reinterpret_cast<const NosSkillEntry*>(baseEntry)->hotbarLink : 0;
         if (!link) return base;
         const TLBSWidget* window = SkillWindow(root);
-        const auto* bytes = reinterpret_cast<const uint8_t*>(window);
-        for (uint32_t offset = 0x15C; window && offset <= 0x168; offset += 4) {
-            const auto* list = *reinterpret_cast<const uint8_t* const*>(bytes + offset);
-            if (!IsClass(reinterpret_cast<const TLBSWidget*>(list), "TNTItemList")) continue;
-            const auto* items = *reinterpret_cast<const uint8_t* const* const*>(list + 4);
-            const int32_t count = *reinterpret_cast<const int32_t*>(list + 8);
-            for (int32_t i = 0; items && i < count; i++) {
-                const uint8_t* item = items[i];
-                const uintptr_t entry = item ? *reinterpret_cast<const uintptr_t*>(item) : 0;
-                if (!entry || entry == baseEntry || *reinterpret_cast<const int16_t*>(item + 6) != 1) continue;
-                if (*reinterpret_cast<const uint8_t*>(entry + 0x11) && *reinterpret_cast<const uintptr_t*>(entry + 0x14) == link) return item;
+        for (int l = 0; l < 4; l++) {
+            const TNTItemList* list = SkillList(window, l);
+            for (uint32_t i = 0; list && list->list && i < list->count; i++) {
+                const NosSlotRecord* record = list->list[i];
+                const auto* item = reinterpret_cast<const uint8_t*>(record);
+                const uintptr_t entry = record ? reinterpret_cast<uintptr_t>(record->entry) : 0;
+                if (!entry || entry == baseEntry || record->tab != 1) continue;
+                const auto* skill = reinterpret_cast<const NosSkillEntry*>(entry);
+                if (skill->isStage && skill->hotbarLink == link) return item;
             }
         }
         return base;
     }
 
     bool IsRecastStage(const uintptr_t entry) {
-        const uintptr_t data = entry ? *reinterpret_cast<const uintptr_t*>(entry + 0x08) : 0;
-        return data && *reinterpret_cast<const int32_t*>(data + 0x68) == 999;
+        const NosSkillDefinition* data = entry ? reinterpret_cast<const NosSkillEntry*>(entry)->definition : nullptr;
+        return data && data->castId == 999;
     }
 
     const uint8_t* LinkedRecast(const TLBSWidget* root, SlotView& slot) {
@@ -343,9 +353,9 @@ namespace ControllerSupport::Overlay {
 
     // Skills that turn into a follow-up carry a type 68 effect, Meditate doesn't.
     bool HasFollowUp(const uintptr_t entry) {
-        const uintptr_t data = entry ? *reinterpret_cast<const uintptr_t*>(entry + 0x08) : 0;
+        const NosSkillDefinition* data = entry ? reinterpret_cast<const NosSkillEntry*>(entry)->definition : nullptr;
         for (int i = 0; data && i < 5; i++) {
-            if (*reinterpret_cast<const int32_t*>(data + 0x1D8 + i * 0x14) == 68) return true;
+            if (data->bonuses[i].type == 68) return true;
         }
         return false;
     }
@@ -372,7 +382,7 @@ namespace ControllerSupport::Overlay {
 
     const uint8_t* HotbarIcon(const TLBSWidget* root) {
         const TLBSWidget* bar = FindWidgetOfClass(root, "TNTQuickSlotWidget", 1);
-        return bar ? *reinterpret_cast<const uint8_t* const*>(reinterpret_cast<const uint8_t*>(bar) + 0xCC) : nullptr;
+        return bar ? reinterpret_cast<const uint8_t*>(reinterpret_cast<const TNTQuickSlotWidget*>(bar)->iconModel) : nullptr;
     }
 
     bool ResolveSkill(const TLBSWidget* root, Binding& binding, SlotView& slot) {
@@ -380,7 +390,7 @@ namespace ControllerSupport::Overlay {
         const uint8_t* base = isItem ? InventoryItem(root, binding.tab, binding.index) : SkillItem(root, binding.tab, binding.index);
         const uint8_t* item = base && !isItem && binding.tab == 1 ? ActiveStage(root, base) : base;
         const uint8_t* linked = base && !isItem ? LinkedRecast(root, slot) : nullptr;
-        if (linked) item = linked + 0xB0;
+        if (linked) item = linked + RecordFirst;
         // The skill window refuses recast stages while in an SP, the game's hotbar casts them.
         const auto* model = isItem ? InventoryIcon(root)
             : linked ? linked : item != base ? HotbarIcon(root) : reinterpret_cast<const uint8_t*>(SkillWindowIcon(root, 0));
@@ -389,20 +399,21 @@ namespace ControllerSupport::Overlay {
             return false;
         }
         slot.missing = false;
-        uint8_t* fields = binding.fields + (0xB0 - BindingFirst);
-        uint8_t* handlers = binding.fields + (0x98 - BindingFirst);
+        uint8_t* fields = binding.fields + (RecordFirst - BindingFirst);
+        uint8_t* handlers = binding.fields + (HandlersFirst - BindingFirst);
         auto* icon = reinterpret_cast<uint8_t*>(slot.icon);
-        if (std::memcmp(fields, item, 0xBC - 0xB0) == 0 && std::memcmp(handlers, model + 0x98, 0xB0 - 0x98) == 0
-            && icon && std::memcmp(icon + 0xB0, item, 0xBC - 0xB0) == 0 && std::memcmp(icon + 0x98, model + 0x98, 0xB0 - 0x98) == 0) {
+        if (std::memcmp(fields, item, RecordEnd - RecordFirst) == 0 && std::memcmp(handlers, model + HandlersFirst, RecordFirst - HandlersFirst) == 0
+            && icon && std::memcmp(icon + RecordFirst, item, RecordEnd - RecordFirst) == 0
+            && std::memcmp(icon + HandlersFirst, model + HandlersFirst, RecordFirst - HandlersFirst) == 0) {
             return true;
         }
-        std::memcpy(fields, item, 0xBC - 0xB0);
-        std::memcpy(handlers, model + 0x98, 0xB0 - 0x98);
-        std::memcpy(binding.fields, model + BindingFirst, 0x74 - BindingFirst);
+        std::memcpy(fields, item, RecordEnd - RecordFirst);
+        std::memcpy(handlers, model + HandlersFirst, RecordFirst - HandlersFirst);
+        std::memcpy(binding.fields, model + BindingFirst, offsetof(TNTIconWidget, unknownArgs) - BindingFirst);
         if (icon) {
-            std::memcpy(icon + 0xB0, item, 0xBC - 0xB0);
-            std::memcpy(icon + 0x98, model + 0x98, 0xB0 - 0x98);
-            std::memcpy(icon + BindingFirst, model + BindingFirst, 0x74 - BindingFirst);
+            std::memcpy(icon + RecordFirst, item, RecordEnd - RecordFirst);
+            std::memcpy(icon + HandlersFirst, model + HandlersFirst, RecordFirst - HandlersFirst);
+            std::memcpy(icon + BindingFirst, model + BindingFirst, offsetof(TNTIconWidget, unknownArgs) - BindingFirst);
             StopCooldown(slot.icon);
         }
         slot.source = nullptr;

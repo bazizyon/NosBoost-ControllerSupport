@@ -8,7 +8,7 @@ namespace ControllerSupport::PetStay {
     constexpr uint8_t Follow = 0, Stay = 5, Commanded = 8, Arrived = 17;
 
     struct Live {
-        uint8_t* pet;
+        TSvrCtlObjManager* pet;
         int x, y;
         bool alive;
     };
@@ -30,19 +30,16 @@ namespace ControllerSupport::PetStay {
         Armed = false;
     }
 
-    std::vector<Live> ReadPets(const uint8_t* navi) {
+    std::vector<Live> ReadPets(const TNaviWidget* navi) {
         std::vector<Live> pets;
-        const auto* select = *reinterpret_cast<uint8_t* const*>(navi + 0x40);
-        const auto* list = select ? *reinterpret_cast<uint8_t* const*>(select + 0x2C) : nullptr;
+        const TNaviMultiSelect* select = navi->select;
+        const TList<TSvrCtlObjManager*>* list = select ? select->pets : nullptr;
         if (!list) return pets;
-        auto* const* items = *reinterpret_cast<void* const* const*>(list + 4);
-        const int count = *reinterpret_cast<const int*>(list + 8);
-        for (int i = 0; items && i < count && i < 8; i++) {
-            auto* pet = static_cast<uint8_t*>(items[i]);
-            const auto* entity = pet ? *reinterpret_cast<uint8_t* const*>(pet + 0x7C) : nullptr;
+        for (uint32_t i = 0; list->list && i < list->count && i < 8; i++) {
+            TSvrCtlObjManager* pet = list->list[i];
+            const auto* entity = pet ? static_cast<const TMapMoveObjBase*>(pet->entity) : nullptr;
             if (!entity) continue;
-            pets.push_back({pet, *reinterpret_cast<const int16_t*>(entity + 0x0C), *reinterpret_cast<const int16_t*>(entity + 0x0E),
-                            entity[0xA9] != 4 && entity[0xAA] != 0});
+            pets.push_back({pet, entity->xPosition, entity->yPosition, entity->state != 4 && entity->alive != 0});
         }
         return pets;
     }
@@ -74,10 +71,10 @@ namespace ControllerSupport::PetStay {
     void Update(const TLBSWidget* root) {
         if (!Armed || !root) return;
         const TSceneManager* scene = GetSceneManager();
-        const auto* player = scene ? reinterpret_cast<const uint8_t*>(scene->mapPlayerObjPtr) : nullptr;
-        auto* navi = reinterpret_cast<uint8_t*>(FindNaviWidget(root));
+        const TMapPlayerObj* player = scene ? scene->mapPlayerObjPtr : nullptr;
+        auto* navi = reinterpret_cast<TNaviWidget*>(FindNaviWidget(root));
         if (!player || !navi) return;
-        const uint16_t look = *reinterpret_cast<const uint16_t*>(player + 0x1B8);
+        const uint16_t look = player->look;
         if (!LookKnown) ArmedLook = look;
         LookKnown = true;
         if ((look & 0xFF) != (ArmedLook & 0xFF)) return Disarm();
@@ -89,7 +86,7 @@ namespace ControllerSupport::PetStay {
         const Live* lost = nullptr;
         const Live* anchor = nullptr;
         for (size_t i = 0; i < pets.size(); i++) {
-            const uint8_t mode = pets[i].pet[0x30];
+            const uint8_t mode = pets[i].pet->mode;
             if (!pets[i].alive || mode != Follow) {
                 FollowSince[i] = 0;
                 if (pets[i].alive && Staying(mode)) anchor = &pets[i];
@@ -108,7 +105,7 @@ namespace ControllerSupport::PetStay {
         NextTo(scene, *anchor, *lost, x, y);
         PetReset(lost->pet);
         PetMove(lost->pet, x, y);
-        *reinterpret_cast<uint16_t*>(navi + 0x830) = 1;
-        lost->pet[0x30] = Commanded;
+        navi->petCommandSent = 1;
+        lost->pet->mode = Commanded;
     }
 }

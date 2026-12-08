@@ -36,8 +36,7 @@ namespace ControllerSupport::Keyboard {
 
     TLBSWidget* FindEditing(TLBSWidget* widget) {
         if (!widget || !widget->isVisible) return nullptr;
-        // +0x1A is set on the field being typed in.
-        if (reinterpret_cast<const uint8_t*>(widget)[0x1A] && Navigator::IsA(widget, "TEWEditWidget")) return widget;
+        if (widget->isLastInteracted && Navigator::IsA(widget, "TEWEditWidget")) return widget;
         if (!widget->childrenList || !widget->childrenList->list) return nullptr;
         for (uint32_t i = 0; i < widget->childrenList->count; i++) {
             if (TLBSWidget* found = FindEditing(widget->childrenList->list[i])) return found;

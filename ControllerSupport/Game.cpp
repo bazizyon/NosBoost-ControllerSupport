@@ -168,8 +168,8 @@ namespace ControllerSupport {
     }
 
     bool PlayerMayMove(const TLBSWidget* navi) {
-        const uintptr_t state = navi ? *reinterpret_cast<const uintptr_t*>(reinterpret_cast<uintptr_t>(navi) + 0x40) : 0;
-        return state && *reinterpret_cast<const uint8_t*>(state + 0x38) != 0;
+        const TNaviMultiSelect* state = navi ? reinterpret_cast<const TNaviWidget*>(navi)->select : nullptr;
+        return state && state->mayMove != 0;
     }
 
     bool IsClass(const TLBSWidget* widget, const char* name) {

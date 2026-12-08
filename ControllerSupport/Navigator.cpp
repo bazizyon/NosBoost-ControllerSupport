@@ -35,17 +35,15 @@ namespace ControllerSupport::Navigator {
         Collect(window, window->rect.left, window->rect.top, out);
     }
 
-    // Lists draw their own rows: +0x72 rows shown, +0x86 row height, +0x98 the entries, +0xA0 the first one shown.
-    // +0x76 is 0 on text-only lists. TEWListView rows (+0xC8 selected) are clicked through their window.
     void CollectRows(TLBSWidget* list, const Rect& rect, std::vector<Target>& out) {
-        const auto* bytes = reinterpret_cast<const uint8_t*>(list);
-        if (!bytes[0x76] && !IsA(list, "TEWListView")) return;
-        const uint16_t shown = *reinterpret_cast<const uint16_t*>(bytes + 0x72);
-        const uint16_t height = *reinterpret_cast<const uint16_t*>(bytes + 0x86);
-        const auto* entries = *reinterpret_cast<const uint8_t* const*>(bytes + 0x98);
-        const int32_t first = *reinterpret_cast<const int32_t*>(bytes + 0xA0);
+        const auto* view = reinterpret_cast<const TEWStringListViewCore*>(list);
+        if (!view->unknown2 && !IsA(list, "TEWListView")) return;
+        const uint16_t shown = view->lineCount;
+        const uint16_t height = view->unknown8;
+        const auto* entries = reinterpret_cast<const TStringList*>(view->stringList3);
+        const int32_t first = static_cast<int32_t>(view->stringIndex);
         if (!entries || !height || !IsA(reinterpret_cast<const TLBSWidget*>(entries), "TStringList")) return;
-        const int32_t count = *reinterpret_cast<const int32_t*>(entries + 0x14);
+        const int32_t count = static_cast<int32_t>(entries->count);
         const int32_t rows = std::min<int32_t>(shown, count - std::clamp<int32_t>(first, 0, count));
         for (int32_t row = 0; row < rows; row++) {
             const auto top = static_cast<int16_t>(rect.top + row * height);
@@ -69,8 +67,8 @@ namespace ControllerSupport::Navigator {
     }
 
     int32_t Entries(const TLBSWidget* list) {
-        const auto* entries = *reinterpret_cast<const uint8_t* const*>(reinterpret_cast<const uint8_t*>(list) + 0x98);
-        return entries ? *reinterpret_cast<const int32_t*>(entries + 0x14) : -1;
+        const auto* entries = reinterpret_cast<const TStringList*>(reinterpret_cast<const TEWStringListViewCore*>(list)->stringList3);
+        return entries ? static_cast<int32_t>(entries->count) : -1;
     }
 
     void MergeColumns(std::vector<Target>& targets) {
