@@ -8,5 +8,6 @@ namespace ControllerSupport::Radial {
     void Settle(XINPUT_GAMEPAD& pad);
     void StartSettle();
     void Hide(const TLBSWidget* root);
+    void CarryClientHold(WORD buttons);
     void Destroy();
 }

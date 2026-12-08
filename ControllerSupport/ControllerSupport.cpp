@@ -1,3 +1,4 @@
+#include "TNTHintWidget.h"
 #include "Game.h"
 #include "Camera.h"
 #include "Input.h"
@@ -21,6 +22,21 @@ namespace ControllerSupport {
         {TNTTimeAniIcon::ClassName, TNTTimeAniIcon::Version, TNTTimeAniIcon::ExpectedSize},
         {TEWGraphicButtonWidget::ClassName, TEWGraphicButtonWidget::Version, TEWGraphicButtonWidget::ExpectedSize},
         {TEWCustomPanelWidget::ClassName, TEWCustomPanelWidget::Version, TEWCustomPanelWidget::ExpectedSize},
+        {TEWStringListViewCore::ClassName, TEWStringListViewCore::Version, TEWStringListViewCore::ExpectedSize},
+        {TLBSRotDamper::ClassName, TLBSRotDamper::Version, TLBSRotDamper::ExpectedSize},
+        {TSceneManager::ClassName, TSceneManager::Version, TSceneManager::ExpectedSize},
+        {TMapObjBase::ClassName, TMapObjBase::Version, TMapObjBase::ExpectedSize},
+        {TMapMoveObjBase::ClassName, TMapMoveObjBase::Version, TMapMoveObjBase::ExpectedSize},
+        {TMapPlayerObj::ClassName, TMapPlayerObj::Version, TMapPlayerObj::ExpectedSize},
+        {TNaviWidget::ClassName, TNaviWidget::Version, TNaviWidget::ExpectedSize},
+        {TNaviMultiSelect::ClassName, TNaviMultiSelect::Version, TNaviMultiSelect::ExpectedSize},
+        {TSvrCtlObjManager::ClassName, TSvrCtlObjManager::Version, TSvrCtlObjManager::ExpectedSize},
+        {TNTDragIconWidget::ClassName, TNTDragIconWidget::Version, TNTDragIconWidget::ExpectedSize},
+        {TNTQuickSlotWidget::ClassName, TNTQuickSlotWidget::Version, TNTQuickSlotWidget::ExpectedSize},
+        {TNTCharacterInventoryInfoWidget::ClassName, TNTCharacterInventoryInfoWidget::Version, TNTCharacterInventoryInfoWidget::ExpectedSize},
+        {TNTNewCharacterSkillInfoWidget::ClassName, TNTNewCharacterSkillInfoWidget::Version, TNTNewCharacterSkillInfoWidget::ExpectedSize},
+        {TNTItemList::ClassName, TNTItemList::Version, TNTItemList::ExpectedSize},
+        {TNTHintWidget::ClassName, TNTHintWidget::Version, TNTHintWidget::ExpectedSize},
     };
 
     // The gamepad drives ImGui only while one of its windows has the focus, clicking the game takes it back.
@@ -169,7 +185,7 @@ namespace ControllerSupport {
         TSceneManager* Scene = GetSceneManager();
         if (!Scene || !Scene->mapPlayerObjPtr) return;
         // Dead: the respawn box takes the click, so the game sends nothing, not even pet moves.
-        if (reinterpret_cast<const uint8_t*>(Scene->mapPlayerObjPtr)[0xA9] == 4) return;
+        if (Scene->mapPlayerObjPtr->state == 4) return;
         TLBSWidget* navi = FindNaviWidget(root);
         ClearWalkTarget();
         if (PlayerMayMove(navi)) {
@@ -185,10 +201,8 @@ namespace ControllerSupport {
         if (!Scene || !Scene->mapPlayerObjPtr) return;
         const int x = Scene->mapPlayerObjPtr->xPosition, y = Scene->mapPlayerObjPtr->yPosition;
         const auto now = std::chrono::steady_clock::now();
-        // The cell field trails the drawn character. The drawn position (+0x58, +0x60) is the cell centre in half cells.
-        const auto* player = reinterpret_cast<const uint8_t*>(Scene->mapPlayerObjPtr);
-        const float drawnX = *reinterpret_cast<const float*>(player + 0x58) * 2.0f - 0.5f;
-        const float drawnY = *reinterpret_cast<const float*>(player + 0x60) * 2.0f - 0.5f;
+        const float drawnX = Scene->mapPlayerObjPtr->drawnX * 2.0f - 0.5f;
+        const float drawnY = Scene->mapPlayerObjPtr->drawnY * 2.0f - 0.5f;
         if (std::abs(drawnX - DrawnX) > 0.001f || std::abs(drawnY - DrawnY) > 0.001f) {
             DrawnStepX = drawnX - DrawnX;
             DrawnStepY = drawnY - DrawnY;
@@ -344,6 +358,7 @@ extern "C" {
         if (focused && !wasFocused) {
             Radial::StartSettle();
             if (Clients::TakeGamepadSwitch()) {
+                Radial::CarryClientHold(PadState.Gamepad.wButtons);
                 LastPadInputTick = GetTickCount();
                 GetCursorPos(&LastCursor);
             }

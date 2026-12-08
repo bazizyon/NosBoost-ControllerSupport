@@ -78,6 +78,8 @@ namespace ControllerSupport::Radial {
         int16_t builtHeight = 0;
         bool held = false;
         DWORD downTick = 0;
+        bool jumped = false;
+        WORD shoulders = 0;
         int choice = -1;
         int shown = -2;
         DWORD lastTilt = 0;
@@ -444,11 +446,34 @@ namespace ControllerSupport::Radial {
         }
         if (!down && ring.held) {
             ring.held = false;
+            if (ring.jumped) {
+                ring.jumped = false;
+                return Step::Busy;
+            }
             if (!open) return Step::Tapped;
             picked = ring.choice >= 0 && ring.choice < ring.count && now - ring.lastTilt < 200 ? ring.first + ring.choice : -1;
             Close(ring);
             return Step::Picked;
         }
+        if (&ring == &ClientRing) {
+            const WORD shoulders = ring.held ? buttons & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER) : 0;
+            const WORD shoulderPressed = shoulders & ~ring.shoulders;
+            ring.shoulders = shoulders;
+            const int step = (shoulderPressed & XINPUT_GAMEPAD_RIGHT_SHOULDER ? 1 : 0) - (shoulderPressed & XINPUT_GAMEPAD_LEFT_SHOULDER ? 1 : 0);
+            if (step) {
+                ClientList = Clients::List();
+                const int count = static_cast<int>(ClientList.size());
+                int here = -1;
+                for (int i = 0; i < count; i++) if (ClientList[i].pid == GetCurrentProcessId()) here = i;
+                if (count > 1 && here >= 0) {
+                    picked = (here + step + count) % count;
+                    ring.jumped = true;
+                    Close(ring);
+                    return Step::Picked;
+                }
+            }
+        }
+        if (ring.held && ring.jumped) return Step::Busy;
         if (!ring.held || (!open && now - ring.downTick < HoldTime)) return Step::Idle;
         if (!open) {
             if (&ring == &ClientRing) Build(ring, root, ClientItems());
@@ -693,6 +718,14 @@ namespace ControllerSupport::Radial {
         default:
             return false;
         }
+    }
+
+    void CarryClientHold(const WORD buttons) {
+        if (!(buttons & ClientRing.button)) return;
+        ClientRing.held = true;
+        ClientRing.jumped = true;
+        ClientRing.downTick = GetTickCount();
+        ClientRing.shoulders = buttons & (XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER);
     }
 
     void Hide(const TLBSWidget* root) {
