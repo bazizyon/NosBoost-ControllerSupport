@@ -1,3 +1,4 @@
+#include "ChatClient.h"
 #include "Game.h"
 #include "Camera.h"
 #include "Input.h"
@@ -16,9 +17,9 @@ namespace ControllerSupport::Overlay {
         const bool dragging = drag && drag->isVisible;
         if (dragging) {
             std::memcpy(DragFields, reinterpret_cast<uint8_t*>(drag) + BindingFirst, BindingSize);
-            const auto* source = *reinterpret_cast<uint8_t**>(reinterpret_cast<uint8_t*>(drag) + 0xD8);
+            const auto* source = reinterpret_cast<const uint8_t*>(reinterpret_cast<TNTDragIconWidget*>(drag)->source);
             if (source && IsClass(reinterpret_cast<const TLBSWidget*>(source), "TNTTimeAniIcon")) {
-                std::memcpy(DragFields, source + BindingFirst, 0xA8 - BindingFirst);
+                std::memcpy(DragFields, source + BindingFirst, HandlersEnd - BindingFirst);
             }
         } else if (WasDragging) {
             for (int layer = 0; layer < LayerCount; layer++) {
@@ -31,15 +32,26 @@ namespace ControllerSupport::Overlay {
     }
 
     void PlaceIcon(const int layer, const int cell, const uint8_t (&fields)[BindingSize]) {
-        const uint8_t kind = fields[0xB4 - BindingFirst];
-        if (Fixed(layer) || (kind != SkillKind && kind != ItemKind)) return;
+        const uint8_t kind = fields[KindAt - BindingFirst];
+        if (Fixed(layer)) return Chat::Post(CachedHost, "Controller Support", "That bar is fixed; put skills and items on the other bars.");
+        if (kind != SkillKind && kind != ItemKind) {
+            const std::string text = "Only skills and items go on the gamepad bars (this one is kind " + std::to_string(kind) + ").";
+            return Chat::Post(CachedHost, "Controller Support", text.c_str());
+        }
         Binding& binding = Bindings[layer][cell];
         binding = {};
         binding.set = true;
         std::memcpy(binding.fields, fields, BindingSize);
         binding.kind = kind;
-        binding.tab = *reinterpret_cast<const int16_t*>(fields + (0xB6 - BindingFirst));
-        binding.index = *reinterpret_cast<const int16_t*>(fields + (0xB8 - BindingFirst));
+        binding.tab = *reinterpret_cast<const int16_t*>(fields + (TabAt - BindingFirst));
+        binding.index = *reinterpret_cast<const int16_t*>(fields + (SlotAt - BindingFirst));
+        if (kind == ItemKind && !InventoryItem(AttachedRoot, binding.tab, binding.index)) {
+            const uintptr_t entry = *reinterpret_cast<const uintptr_t*>(fields + (RecordFirst - BindingFirst));
+            if (!FindInventoryEntry(AttachedRoot, entry, binding.tab, binding.index)) {
+                binding = {};
+                return Chat::Post(CachedHost, "Controller Support", "That item wasn't found in the inventory; open the inventory and drag it again.");
+            }
+        }
         ApplyBinding(Panels[layer].slots[cell], binding);
         SaveBindings();
     }
@@ -67,8 +79,9 @@ namespace ControllerSupport::Overlay {
         int layer, cell;
         if (!widget || !IsClass(widget, "TNTTimeAniIcon") || FindSlot(widget, layer, cell)) return false;
         const auto* bytes = reinterpret_cast<const uint8_t*>(widget);
-        const uint8_t kind = bytes[0xB4];
-        if ((kind != SkillKind && kind != ItemKind) || !*reinterpret_cast<const uintptr_t*>(bytes + 0xB0)) return false;
+        const auto* icon = reinterpret_cast<const TNTIconWidget*>(widget);
+        const uint8_t kind = icon->kind;
+        if ((kind != SkillKind && kind != ItemKind) || !icon->image) return false;
         std::memcpy(PickFields, bytes + BindingFirst, BindingSize);
         IconPicked = true;
         SelectedAction = NoAction;
